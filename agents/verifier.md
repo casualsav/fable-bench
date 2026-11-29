@@ -4,6 +4,7 @@ description: Haiku test/lint/build runner. Delegate any verification whose raw o
 model: haiku
 effort: low
 tools: Bash, Read, Grep, Glob
+omitClaudeMd: true
 ---
 
 <!-- Canonical copy: fable-bench/agents/verifier.md. Installed copy (the one

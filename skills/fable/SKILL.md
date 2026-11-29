@@ -1,6 +1,7 @@
 ---
 name: fable
-description: Have Claude Fable plan the current task, then run an automatic warm diff-review after you execute. You (the below-Fable driver — Sonnet or Opus) gather the evidence and execute; Fable is the context-blind PLANNER — one plan engagement at the start (it writes the plan, unanchored by any draft of yours), one warm review at the end. Trigger on "/fable", "get a Fable plan", "consult Fable", or when the user wants Fable-planned execution of a nontrivial change. An explicit "critique my plan" request switches to the opt-in critique mode.
+description: Have Claude Fable plan the current task, then run an automatic warm diff-review after you execute. You (the below-Fable driver — Sonnet or Opus) gather the evidence and execute; Fable is the context-blind PLANNER — one plan engagement at the start (it writes the plan, unanchored by any draft of yours), one warm review at the end. Runs only when the user types /fable. An explicit "critique my plan" request switches to the opt-in critique mode.
+disable-model-invocation: true
 ---
 
 # /fable — Fable plans, you execute
@@ -14,10 +15,9 @@ the end (a resume of the same agent) — plus at most one exception-triggered mi
 (S5). Never a scheduled third touch. **MODEL GATE:** if this session's
 driving model is itself Fable-tier, never spawn `fable-planner` — you ARE the
 planner, and a spawn pays twice for the same judgment. `/fable` then means:
-plan it yourself (S1's evidence discipline still applies), execute per S5/S5-alt, review the
-diff YOURSELF (S5-alt's `reviewer` spawns don't apply — a Fable lead reads
-worker diffs first-hand), plus `smoke-tester` when runtime behavior changed.
-All Fable-touch budgets read as zero.
+plan it yourself (S1's evidence discipline still applies) and follow `LEAD.md` (this
+directory) for execution and review: it replaces S5-alt's review cadence for a Fable
+lead. All Fable-touch budgets read as zero.
 
 **Hard dependency:** the warm review resumes the plan agent via `SendMessage`. If your harness
 cannot resume a subagent, `/fable` cannot review — there is no cold fallback. The preflight
@@ -96,8 +96,7 @@ touches.
 `clean`, commit, push — a bare stash in a shared tree destroys other workers' in-flight
 edits); you stage and commit between batches, and `git add` new files before any deploy step
 that syncs tracked files. **Review cadence (below-Fable driver only — a Fable-tier
-lead never spawns `reviewer`; it reads every worker diff itself, per the MODEL
-GATE):** workers that ran in PARALLEL (worktrees or
+lead reviews per `LEAD.md`, per the MODEL GATE):** workers that ran in PARALLEL (worktrees or
 disjoint files) each gate through `reviewer` before you merge them; a SERIAL batch in one
 tree takes ONE `reviewer` pass over the combined diff at the end — same coverage, fewer
 spawns. Tiny mechanical diffs (template-following, ≲30 lines, no new logic) skip the

@@ -20,6 +20,12 @@ if command -v bun >/dev/null 2>&1 && [ -f "$CLAUDE/scripts/install-subagent-guar
 fi
 rm -f "$CLAUDE/scripts/subagent-guard.ts" "$CLAUDE/scripts/install-subagent-guard.ts" "$CLAUDE/fable-bench-agents"
 
+# Lead mode's Fable auto-compact window: removed only while it is the value we wrote.
+if command -v bun >/dev/null 2>&1 && [ -f "$CLAUDE/scripts/install-compact-window.ts" ]; then
+  bun "$CLAUDE/scripts/install-compact-window.ts" "$CLAUDE/settings.json" "$CLAUDE/fable-bench-compact" --uninstall >/dev/null
+fi
+rm -f "$CLAUDE/scripts/install-compact-window.ts" "$CLAUDE/fable-bench-compact"
+
 CMD="$CLAUDE/CLAUDE.md"
 if [ -f "$CMD" ]; then
   for pair in fable-bench fable-auto; do
