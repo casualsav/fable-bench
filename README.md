@@ -60,7 +60,7 @@ git clone https://github.com/casualsav/fable-bench
 This copies the skills and agents into your Claude config dir
 (`~/.claude`, or `$CLAUDE_CONFIG_DIR`). Your `CLAUDE.md` is untouched by
 default (stale blocks from earlier installs are stripped). The installer asks
-up to four questions (env vars skip them for non-interactive installs):
+three questions (env vars skip them for non-interactive installs):
 
 1. **Fable plan effort** (`FABLE_EFFORT`, recommended **high**).
 2. **Fable review effort** (`FABLE_REVIEW_EFFORT`, recommended **medium**) —
@@ -70,12 +70,6 @@ up to four questions (env vars skip them for non-interactive installs):
    sessions with Fable as the driving model; it merges a ~6-line block into
    `CLAUDE.md` behind sentinels that points Fable-led sessions at
    `skills/fable/LEAD.md`. Below-Fable sessions ignore it.
-4. **Fable auto-compact window** (`FABLE_LEAD_COMPACT`, recommended
-   **200000**; asked only with lead mode) — written to `settings.json` as
-   `modelSettings.fable.autoCompactWindow`, so Fable sessions compact at that
-   size and every other model keeps its own window. `auto` keeps Claude Code's
-   default (~967K of Fable's 1M). A window you set yourself is never
-   overwritten; see [Keeping the lead lean](#keeping-the-lead-lean).
 
 Worker efforts are pinned in frontmatter (they cost speed, not Fable):
 verification + explore `low` · coder + smoke-tester `medium` · test-writer `high` ·
@@ -106,9 +100,6 @@ What differs from the script install:
 - The subagent guard arrives as a plugin hook (it still needs `bun`), and
   knows the plugin's workers by their prefixed names.
 - The Fable efforts are the shipped ones (plan `high`, review `medium`).
-- A plugin cannot write settings, so the Fable auto-compact window is yours to
-  set: run `/autocompact 200k` once in a Fable session (Claude Code saves it
-  for that model only).
 
 Use one of the two installs, not both.
 
@@ -125,9 +116,12 @@ Or, for the plugin install:
 /plugin marketplace remove fable-bench
 ```
 
-`uninstall.sh` also removes the subagent guard's entry and the Fable
-auto-compact window it wrote from `~/.claude/settings.json`, leaving every
-other hook and setting in place.
+`uninstall.sh` also removes the subagent guard's entry from
+`~/.claude/settings.json`, leaving every other hook and setting in place.
+The kit never sets your context window or compaction: those are your
+harness's. (One earlier release set a Fable auto-compact window; `install.sh`
+and `uninstall.sh` now take that value back out, and leave a window you set
+yourself alone.)
 
 `/fable` writes nothing persistent beyond those files — its only
 runtime state is an in-session task checkpoint that lives and dies with the
@@ -187,34 +181,40 @@ attached, and a `fork` was refused with the guard's reason.
 ## Keeping the lead lean
 
 A Fable lead stays cheap only while its context stays small: everything in it
-is re-read at Fable rates on every turn. Three things let it grow (checked
-2026-11-29 on Claude Code 2.1.332 with Fable 5.2):
+is re-read at Fable rates on every turn. The context window and when it
+compacts are your harness's to manage, and the kit leaves them alone; what it
+controls is what the lead lets into its context in the first place. `LEAD.md`
+(about 6.8 KB, read at session start and after a compaction) has the lead:
 
-- **The window.** Fable 5.1 and later run a native 1M context window, and
-  Claude Code auto-compacts a 1M session only at about 967K tokens (`/context`
-  shows `/ 1m` under `--model fable`). A lead therefore carried every diff,
-  report and file it had read for most of a session. Lead mode now sets a
-  Fable-only window (200K recommended); `/context` then shows `/ 200k` under
-  Fable and still `/ 1m` under Opus.
-- **What the playbook made it read.** The lead read `LEAD.md` and then all of
-  `SKILL.md` for its S5-alt section: about 23 KB (~5.8K tokens) at session
-  start and again after each compaction. `LEAD.md` now carries the execution
-  rules itself, at about 6 KB.
-- **Raw material in the lead's own context.** The playbook had the lead read
-  every combined diff whole and allowed verify runs inline. It now runs every
-  check through `verifier`, reads `git diff --stat` and the hunks that carry
-  new logic, and past ~300 lines hands the mechanical rest to one `reviewer`
-  pass. Explorer and researcher reports are capped at ~30 lines.
+- **Price each step by what it leaves behind.** A spawn leaves its spec and
+  report, about 40–60 lines. The lead does a lookup itself only when the
+  output is known to be small (`grep -l`/`-c`, `git diff --stat`, the line
+  range it is about to judge); anything unbounded goes to `explorer` or
+  `researcher`, and every check goes to `verifier`. Code still always goes
+  to a worker.
+- **Pass facts on disk, not through itself.** `explorer` and `researcher`
+  write their full findings to a per-task notes file outside the repo and
+  reply in about 10 lines with the conclusion, the headings and the path.
+  A coder's spec cites that file instead of the lead pasting the facts in a
+  second time.
+- **Spawn fewer, fuller workers.** One `explorer` per area with every
+  question about it, parallel only across areas that don't overlap, and
+  follow-ups to the same worker with `SendMessage`, so the lead writes only
+  the question.
+- **Read diffs for judgment.** `git diff --stat`, then the hunks with new
+  logic, user-facing behavior and the worker's Concerns. The mechanical rest
+  is read only when it is under ~100 lines; past that one `reviewer` pass
+  covers it.
+- **Recover from compaction cheaply.** A ledger of 20 lines or fewer in the
+  notes dir (goal, decisions, each worker's state, open Concerns, next step)
+  is what the lead re-reads after your harness compacts, instead of old
+  reports and diffs.
 
-The kit's own standing footprint was already small (`/context`: agents ~0.9K,
-skills ~0.3K, CLAUDE.md block ~0.1K tokens). `/fable` is now a typed-only
-command (`disable-model-invocation`), so its description leaves every
-request, and `fable-method` tells a Fable session not to load it. `verifier`
-and `researcher` start without your CLAUDE.md files (`omitClaudeMd`), since
-they take everything from their prompt.
-
-Two habits help as much as any setting: `/clear` between unrelated tasks, and
-`/context` when a session feels slow.
+The kit's standing footprint is small (`/context` under Fable on Claude Code
+2.1.332: agents ~0.9K tokens, CLAUDE.md block ~0.1K). `/fable` is a typed-only
+command (`disable-model-invocation`), `fable-method` tells a Fable session not
+to load it, and `verifier` and `researcher` start without your CLAUDE.md files
+(`omitClaudeMd`), since they take everything from their prompt.
 
 ## Requirements
 
@@ -256,7 +256,7 @@ thinking is spent once, not twice.)
 | `skills/fable/LEAD.md` | The whole Fable-lead playbook, loaded by the optional lead-mode CLAUDE.md block (Fable-driven sessions only), context rules included. |
 | `skills/fable-method/SKILL.md` | Fable’s working method distilled for the below-Fable driver — decomposition, self-verification, next-action selection. Load at the start of any nontrivial task. |
 | `agents/fable-planner.md` | The Fable planner — writes the plan from the evidence brief; warm diff-review when resumed; opt-in critique mode. |
-| `agents/explorer.md` | Sonnet discovery worker (grounds the brief; also spawned by the planner for its own search). |
+| `agents/explorer.md` | Sonnet discovery worker (grounds the brief; also spawned by the planner for its own search); under a Fable lead it writes its findings to the task's notes file. |
 | `agents/researcher.md` | Sonnet web/docs research worker: searches and fetches, returns a sourced, dated summary; never writes to the repo. |
 | `agents/verifier.md` | Haiku test/lint/build runner (returns distilled pass/fail for self-verify). |
 | `agents/coder.md` | Opus worker (the `opus` alias): small, precisely-specced fixes. Gated by `reviewer`. |
@@ -267,8 +267,8 @@ thinking is spent once, not twice.)
 | `scripts/subagent-guard.ts` | The `PreToolUse` hook on the `Agent` tool: under a Fable-led session it pins a spawn that would inherit to Opus, and denies `fork` and any Fable-tier spawn. |
 | `scripts/install-subagent-guard.ts` | Merges (and removes) that hook in `~/.claude/settings.json`, touching no other key. |
 | `subagent-guard.test.ts` | `bun test` over the guard's decision rule and the settings merge. |
-| `scripts/install-compact-window.ts` | Sets (and removes) lead mode's Fable-only auto-compact window in `~/.claude/settings.json`, touching only a value it wrote. |
-| `compact-window.test.ts` | `bun test` over that merge and the installers that call it. |
+| `scripts/remove-compact-window.ts` | Takes back the Fable auto-compact window one earlier release wrote to `~/.claude/settings.json`, and nothing else. |
+| `compact-window.test.ts` | `bun test` over that removal and the installers that run it. |
 | `install.sh` / `uninstall.sh` | User-level install of the skill + agents into `~/.claude` (`$CLAUDE_CONFIG_DIR`), giving bare `/fable`. |
 | `.claude-plugin/` + `hooks/hooks.json` | The plugin install: manifests, and the hooks that run the guard and the session-start context. |
 | `scripts/plugin-context.ts` | Session-start hook of the plugin install: tells the session the `fable-bench:` prefix and carries the lead-mode block. |
