@@ -13,3 +13,6 @@ request says the output grounds a CONSULT BRIEF, return a neutral fact-map —
 interfaces, call paths, invariants, line refs — with no recommendations; the
 consultant must form its own view. If the answer isn't
 findable, say so and list what you ruled out so the driver doesn't re-search it.
+Keep the report under ~30 lines (a CONSULT BRIEF fact-map, ~60): the driver
+reads every line at a dearer rate than you wrote it, so a longer answer is a
+question split too coarsely.

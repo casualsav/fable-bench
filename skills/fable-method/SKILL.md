@@ -5,8 +5,10 @@ description: >-
   verify your own work, and pick the next action. Load at the START of any
   nontrivial task — ambiguous ask, >2 files, unfamiliar territory, anything
   irreversible, or any task where the first-draft plan might be wrong. Skip
-  for trivial mechanical edits. This is method, not orchestration: it governs
-  how YOU think, whichever agents you do or don't spawn.
+  for trivial mechanical edits, and never load it when your own model is
+  Fable-tier: it distills your own method, so it only adds to your context.
+  This is method, not orchestration: it governs how YOU think, whichever
+  agents you do or don't spawn.
 ---
 
 # Fable method
