@@ -3,6 +3,7 @@
 # Strips only the sentinel blocks from CLAUDE.md; everything else untouched.
 set -euo pipefail
 
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
 rm -rf "$CLAUDE/skills/fable" "$CLAUDE/skills/oracle" "$CLAUDE/skills/fable-method"
@@ -19,12 +20,12 @@ if command -v bun >/dev/null 2>&1 && [ -f "$CLAUDE/scripts/install-subagent-guar
   bun "$CLAUDE/scripts/install-subagent-guard.ts" "$CLAUDE/settings.json" --uninstall
 fi
 rm -f "$CLAUDE/scripts/subagent-guard.ts" "$CLAUDE/scripts/install-subagent-guard.ts" "$CLAUDE/fable-bench-agents"
-
-# Lead mode's Fable auto-compact window: removed only while it is the value we wrote.
-if command -v bun >/dev/null 2>&1 && [ -f "$CLAUDE/scripts/install-compact-window.ts" ]; then
-  bun "$CLAUDE/scripts/install-compact-window.ts" "$CLAUDE/settings.json" "$CLAUDE/fable-bench-compact" --uninstall >/dev/null
+# A Fable auto-compact window one earlier release wrote: removed only while it
+# is still the value that release recorded.
+if command -v bun >/dev/null 2>&1; then
+  bun "$SRC/scripts/remove-compact-window.ts" "$CLAUDE/settings.json" "$CLAUDE/fable-bench-compact" >/dev/null
 fi
-rm -f "$CLAUDE/scripts/install-compact-window.ts" "$CLAUDE/fable-bench-compact"
+rm -f "$CLAUDE/scripts/install-compact-window.ts"
 
 CMD="$CLAUDE/CLAUDE.md"
 if [ -f "$CMD" ]; then
