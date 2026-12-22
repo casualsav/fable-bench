@@ -11,16 +11,18 @@ CLAUDE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
 # The settings first: this is the step that can refuse (a settings.json that is not valid JSON), and
 # refusing before anything is removed leaves a whole install to run this on again.
+hooked() { grep -qs 'fable-bench:subagent-guard' "$CLAUDE/settings.json"; }
 if command -v bun >/dev/null 2>&1; then
-  if [ -f "$CLAUDE/scripts/subagent-guard.ts" ]; then
+  # Either sign will do: a run without bun removes the script and has to leave the hook.
+  if [ -f "$CLAUDE/scripts/subagent-guard.ts" ] || hooked; then
     bun "$SRC/scripts/install-subagent-guard.ts" "$CLAUDE/settings.json" --uninstall
   fi
   # A Fable auto-compact window one earlier release wrote: removed only while it
   # is still the value that release recorded.
   bun "$SRC/scripts/remove-compact-window.ts" "$CLAUDE/settings.json" "$CLAUDE/fable-bench-compact" >/dev/null
-elif grep -qs 'fable-bench:subagent-guard' "$CLAUDE/settings.json"; then
+elif hooked; then
   echo "bun is missing, so the subagent guard's hook is still in $CLAUDE/settings.json:" >&2
-  echo "delete the PreToolUse entry marked fable-bench:subagent-guard by hand." >&2
+  echo "run this again with bun, or delete the PreToolUse entry marked fable-bench:subagent-guard." >&2
 fi
 rm -f "$CLAUDE/scripts/subagent-guard.ts" "$CLAUDE/scripts/install-subagent-guard.ts" "$CLAUDE/scripts/install-compact-window.ts"
 
