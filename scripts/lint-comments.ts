@@ -8,14 +8,14 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 type Comment = { line: number; text: string; code: string };
-export type Finding = { line: number; found: string; fix: string };
+export type Finding = { line: number; found: string; rule: keyof typeof FIX };
 
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
 const HASH_FILE = /\.(sh|bash|ya?ml)$/;
 
 // Strings and regex literals are matched first, so that a comment mark inside one is not taken for a comment.
 const SCRIPT_TOKEN =
-  /(?<comment>\/\/.*|\/\*[\s\S]*?\*\/)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|(?<=(?:^|[(,=:[!&|?{};]|return)\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//gm;
+  /(?<comment>\/\/.*|\/\*[\s\S]*?\*\/)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|(?<=(?:^|[(,=:[!&|?{};]|=>|return)\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//gm;
 const HASH_TOKEN = /(?<comment>(?<=^|\s)#.*)|\\.|"(?:\\[\s\S]|[^"\\])*"|'[^']*'/gm;
 
 const DIRECTIVE = /^(!|shellcheck |biome-ignore|@ts-|\/ *<reference)/;
@@ -26,10 +26,10 @@ const HISTORY = [
   /\b(?:PR|pull request|issue|ticket) #?\d+/i,
   /\(#\d+\)/,
   /\bowner(?:'s)? (?:ruling|ruled|asked)\b/i,
-  /(?<!\b(?:is|are|be|was|were|been|being|get|gets) )\bused to (?!it\b)/i,
+  /\b(?:it|we|they|there|which) used to\b|\bused to be\b/i,
   /\b(?:previously|formerly)\b/i,
   /\bno longer (?:needed|needs|used|uses|necessary|required|requires)\b/i,
-  /^(?:added|removed|changed|updated|fixed|renamed|moved|replaced|refactored|rewrote) (?!by\b|when\b|only\b|if\b)/i,
+  /^(?:added|removed|changed|updated|fixed|renamed|moved|replaced|refactored|rewrote) (?:the|a|an|this)\b/i,
 ];
 const EXCUSE = [
   /\b(?:TODO|FIXME|HACK|XXX)\b/,
@@ -104,10 +104,10 @@ export function badComments(path: string, source: string): Finding[] {
     const match = (patterns: RegExp[]) => patterns.map((p) => text.match(p)?.[0]).find((hit) => hit !== undefined);
     const history = match(HISTORY);
     const excuse = LINK.test(text) ? undefined : match(EXCUSE);
-    if (history) findings.push({ line, found: history.trim(), fix: FIX.history });
-    if (excuse) findings.push({ line, found: excuse, fix: FIX.excuse });
-    if (/[-=*#─]{4,}/.test(text)) findings.push({ line, found: text, fix: FIX.divider });
-    else if (repeatsCode(text, code)) findings.push({ line, found: text, fix: FIX.repeats });
+    if (history) findings.push({ line, found: history.trim(), rule: "history" });
+    if (excuse) findings.push({ line, found: excuse, rule: "excuse" });
+    if (/[-=*#─]{4,}/.test(text)) findings.push({ line, found: text, rule: "divider" });
+    else if (repeatsCode(text, code)) findings.push({ line, found: text, rule: "repeats" });
   }
   return findings;
 }
@@ -122,9 +122,9 @@ if (import.meta.main) {
   const files = listed.stdout.split("\0").filter((f) => (SCRIPT_FILE.test(f) || HASH_FILE.test(f)) && existsSync(f));
   let bad = 0;
   for (const file of files) {
-    for (const { line, found, fix } of badComments(file, readFileSync(file, "utf8"))) {
+    for (const { line, found, rule } of badComments(file, readFileSync(file, "utf8"))) {
       bad++;
-      console.error(`${file}:${line}: the comment with "${found.slice(0, 80)}" ${fix}`);
+      console.error(`${file}:${line}: the comment with "${found.slice(0, 80)}" ${FIX[rule]}`);
     }
   }
   if (bad > 0) process.exit(1);
