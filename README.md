@@ -59,7 +59,10 @@ git clone https://github.com/casualsav/fable-bench
 
 This copies the skills and agents into your Claude config dir
 (`~/.claude`, or `$CLAUDE_CONFIG_DIR`). Your `CLAUDE.md` is untouched by
-default (stale blocks from earlier installs are stripped). The installer asks
+default (stale blocks from earlier installs are stripped). If you already have
+an agent of your own under a worker's name (`reviewer.md`, say), it is set aside
+in `fable-bench-kept/agents` and `uninstall.sh` puts it back. A `settings.json`
+or `CLAUDE.md` that is a link into a dotfiles repo stays one. The installer asks
 three questions (env vars skip them for non-interactive installs):
 
 1. **Fable plan effort** (`FABLE_EFFORT`, recommended **high**).
@@ -267,6 +270,9 @@ thinking is spent once, not twice.)
 | `scripts/remove-compact-window.ts` | Takes back the Fable auto-compact window one earlier release wrote to `~/.claude/settings.json`, and nothing else. |
 | `compact-window.test.ts` | `bun test` over that removal and the installers that run it. |
 | `install.sh` / `uninstall.sh` | User-level install of the skill + agents into `~/.claude` (`$CLAUDE_CONFIG_DIR`), giving bare `/fable`. |
+| `scripts/install-lib.sh` | What both installers must agree on: the agent list, which files are the kit's, and how its block leaves a `CLAUDE.md`. |
+| `scripts/settings-file.ts` | Reads and writes `settings.json` for the two scripts that change it, keeping a link a link and its permissions as they were. |
+| `install.test.ts` | `bun test` over both installers in a throwaway home: what was yours before is yours after. |
 | `.claude-plugin/` + `hooks/hooks.json` | The plugin install: manifests, and the hooks that run the guard and the session-start context. |
 | `scripts/plugin-context.ts` | Session-start hook of the plugin install: tells the session the `fable-bench:` prefix and carries the lead-mode block. |
 

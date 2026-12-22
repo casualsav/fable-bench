@@ -10,7 +10,8 @@
 // file there is nothing of ours to remove and the script does nothing.
 //
 // Usage: bun remove-compact-window.ts <settings.json> <record-file>
-import { readFileSync, writeFileSync, renameSync, existsSync, rmSync } from "node:fs";
+import { readFileSync, existsSync, rmSync } from "node:fs";
+import { readSettings, writeSettings } from "./settings-file.ts";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -40,22 +41,16 @@ if (import.meta.main) {
   const raw = readFileSync(record, "utf8").trim();
   // A record we cannot read names no value of ours, so settings.json is left alone.
   const ours = /^\d+$/.test(raw) ? Number(raw) : null;
-  if (ours !== null && existsSync(file)) {
-    const text = readFileSync(file, "utf8").trim();
-    let settings: Obj = {};
+  if (ours !== null) {
     try {
-      settings = text ? JSON.parse(text) : {};
+      const out = withoutOurWindow(readSettings(file), ours);
+      if (out) {
+        writeSettings(file, out);
+        console.log("removed");
+      }
     } catch (e) {
-      console.error(`${file} is not valid JSON; leaving it and the record in place: ${e}`);
+      console.error(e instanceof Error ? e.message : e); // the record stays, for a run that can read the file
       process.exit(1);
-    }
-    const out = withoutOurWindow(settings, ours);
-    if (out) {
-      const tmp = `${file}.fable-bench.tmp`;
-      writeFileSync(tmp, `${JSON.stringify(out, null, 2)}\n`);
-      JSON.parse(readFileSync(tmp, "utf8")); // never rename a file we cannot read back
-      renameSync(tmp, file);
-      console.log("removed");
     }
   }
   rmSync(record, { force: true });

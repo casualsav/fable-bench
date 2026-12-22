@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 // Merge (or remove) the subagent guard's PreToolUse entry in a Claude Code
 // settings.json. settings.json is live config with other tools' hooks in it,
-// so this never rewrites the file wholesale: it drops the entries carrying our
-// MARKER and appends one fresh entry, leaving every other key untouched.
+// so this drops only the entries carrying our MARKER and appends one fresh
+// entry, leaving every other key untouched.
 //
 // Usage: bun install-subagent-guard.ts <settings.json> <script-path> [--uninstall]
-import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { readSettings, writeSettings } from "./settings-file.ts";
 
 /** Stands in for install.sh's `<!-- fable-bench:begin -->` sentinels, which JSON cannot carry. */
 export const MARKER = "fable-bench:subagent-guard";
@@ -21,9 +22,12 @@ export const STALE_ENV_VALUE = "opus";
 
 type Entry = { matcher?: string; hooks?: { type?: string; command?: string }[] };
 
+/** The path as one shell word: the hook command runs through a shell, and a home folder may hold a space. */
+const shellQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+
 export const guardEntry = (scriptPath: string): Entry => ({
   matcher: "Agent|Task",
-  hooks: [{ type: "command", command: `bun ${scriptPath} # ${MARKER}` }],
+  hooks: [{ type: "command", command: `bun ${shellQuote(scriptPath)} # ${MARKER}` }],
 });
 
 const isOurs = (e: Entry) =>
@@ -62,21 +66,10 @@ if (import.meta.main) {
     process.exit(2);
   }
   if (!existsSync(file) && uninstall) process.exit(0);
-  let settings: Record<string, any> = {};
-  if (existsSync(file)) {
-    const raw = readFileSync(file, "utf8").trim();
-    if (raw) {
-      try {
-        settings = JSON.parse(raw);
-      } catch (e) {
-        console.error(`${file} is not valid JSON; refusing to touch it: ${e}`);
-        process.exit(1);
-      }
-    }
+  try {
+    writeSettings(file, mergeSettings(readSettings(file), scriptPath ?? "", uninstall));
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
   }
-  const merged = mergeSettings(settings, scriptPath ?? "", uninstall);
-  const tmp = `${file}.fable-bench.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(merged, null, 2)}\n`);
-  JSON.parse(readFileSync(tmp, "utf8")); // never rename a file we cannot read back
-  renameSync(tmp, file);
 }

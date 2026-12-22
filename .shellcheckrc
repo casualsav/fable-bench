@@ -1,1 +1,3 @@
 source-path=SCRIPTDIR
+# Follow a sourced file, so a script is checked with the functions it uses.
+external-sources=true
