@@ -1,0 +1,35 @@
+# cost: 4 machine-minutes per landing, removed by the repo owner
+# Lint and tests for every pull request and every landing, on GitHub's own runners, which a
+# public repo is not billed for. The local gate (.id8/gate) only lints, so this is where the tests must pass.
+# macOS is here because install.sh promises to work with BSD tools too.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - if: runner.os == 'Linux' # shellcheck comes with the Linux image only
+        run: bun run lint
+      - run: bun run test
