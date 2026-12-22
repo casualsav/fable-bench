@@ -14,9 +14,11 @@ neutral fact-map — interfaces, call paths, invariants, line refs — with no
 recommendations; the consultant must form its own view. If the answer isn't
 findable, say so and list what you ruled out so the driver doesn't re-search it.
 
-When the request names a notes file, write all of that there, under headings
-a spec can cite (create its directory; that file is the only thing you
-write), and reply with the conclusion, the headings and the path in ≲10
-lines. Otherwise keep the report under ~30 lines (a CONSULT BRIEF fact-map,
-~60): the driver reads every line at a dearer rate than you wrote it, so a
-longer answer is a question split too coarsely.
+The driver reads every line of your reply at a dearer rate than you wrote it,
+so a long answer travels as a file. Write to the notes file the request names;
+if it names none and your answer passes ~30 lines (a CONSULT BRIEF fact-map,
+~60), make one, `${TMPDIR:-/tmp}/fable-notes/<topic>-<HHMMSS>.md`, even when the
+request asks for a long report or verbatim code. Put everything there, under
+headings a spec can cite (create its directory; that file is the only thing you
+write), and reply in ≲10 lines: the conclusion, each heading with its line
+range, and the path.

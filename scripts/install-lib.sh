@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Sourced by install.sh and uninstall.sh, with CLAUDE set to the config dir: which files there are
-# the kit's, and how its block leaves a CLAUDE.md. Both scripts must agree on these, and neither may
-# cost the user a file or a line of their own.
+# Sourced by install.sh, uninstall.sh and id8-sync.sh, with CLAUDE set to the config dir: which
+# files there are the kit's, how a shipped file is given that dir's path, and how the kit's block
+# leaves a CLAUDE.md. The scripts must agree on these, and none may cost the user a file or a line
+# of their own.
 set -euo pipefail
 
 MANIFEST="$CLAUDE/fable-bench-agents"
@@ -28,6 +29,14 @@ is_our_skill() { grep -qs 'fable-planner' "$CLAUDE/skills/$1/SKILL.md"; }
 # The kit's skill was once called `oracle`, a name other tools use too.
 remove_old_oracle() {
   if is_our_skill oracle; then rm -rf "$CLAUDE/skills/oracle"; fi
+}
+
+# fill_in <placeholder> <file>: print the file with the config dir in the placeholder's place. By awk
+# and not sed: the path goes in as a literal, whatever characters it holds.
+fill_in() {
+  FROM="$1" TO="$CLAUDE" awk '{ out = ""
+    while ((i = index($0, ENVIRON["FROM"]))) { out = out substr($0, 1, i - 1) ENVIRON["TO"]; $0 = substr($0, i + length(ENVIRON["FROM"])) }
+    print out $0 }' "$2"
 }
 
 # strip_block <file> <name>: drop the <!-- name:begin --> … <!-- name:end --> block, if there is one.

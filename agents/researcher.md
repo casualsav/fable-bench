@@ -16,5 +16,6 @@ doesn't repeat it.
 
 When the request names a notes file, write all of that there (the one file you
 write, outside the repo) and reply with the answer and the path in ≲10 lines.
-Otherwise keep the report under ~30 lines: the driver reads every line at a
-dearer rate than you wrote it.
+If it names none and your answer passes ~30 lines, do the same with a file you
+make, `${TMPDIR:-/tmp}/fable-notes/<topic>-<HHMMSS>.md`: the driver reads every
+line at a dearer rate than you wrote it.
