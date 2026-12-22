@@ -1,16 +1,89 @@
 # fable-bench
 
-**Fable is the planner.** `/fable` on any nontrivial task: you (a below-Fable
-driver — Sonnet or Opus) gather the evidence, Claude Fable writes the plan
-— unanchored by any draft of yours — you execute it, and the *same* Fable
-agent is resumed at the end for a warm diff-review. Nothing fires unless you
-type it (this is the LITE variant — no auto layer).
+Claude Fable for judgment, cheaper models for the rest. The kit has two modes,
+by which model drives your Claude Code session:
 
-An optional **lead mode** covers sessions where Fable itself is the driving
-model: plan engagements are suppressed as redundant — Fable specs, reviews,
-and ships; the worker agents write the code. It's a ~6-line CLAUDE.md block
-(pointing at `skills/fable/LEAD.md`), NOT installed by default, and inert in
-below-Fable sessions.
+- **Lead mode, when Fable drives.** Fable plans, reviews and ships; a bench of
+  worker agents on Opus, Sonnet and Haiku reads, writes the code and runs the
+  checks.
+- **`/fable`, when Sonnet or Opus drives.** Fable writes the plan and reviews
+  the result; your session does the work.
+
+Both share the same workers and a guard that keeps a Fable-led session's
+subagents from quietly running on Fable too.
+
+## Lead mode
+
+The Fable session keeps the judgment and hands the rest to cheaper workers:
+
+1. **Map** — `explorer` and `researcher` workers read the code and the docs,
+   write what they find to a notes file and reply with the conclusion.
+2. **Spec** — Fable decides the approach and writes each worker a spec: the
+   facts, the files it owns, the decisions already made, how to verify.
+3. **Build** — `coder` and `engineer` write the code, in parallel where the
+   files don't overlap, with `test-writer` first on code no test covers.
+4. **Review** — Fable reads the hunks that carry new logic and rules on every
+   concern a worker raised; `reviewer` covers the mechanical rest of a large
+   diff.
+5. **Check and ship** — `verifier` runs the tests, `smoke-tester` drives the
+   running app, and Fable commits.
+
+Turn it on when you install:
+
+```
+FABLE_LEAD=yes ./fable-bench/install.sh
+```
+
+That adds a ~6-line block to your `CLAUDE.md` pointing Fable-led sessions at the
+playbook, `skills/fable/LEAD.md`; any other session ignores it. The script
+leaves it out unless you ask. The plugin install below carries it already.
+
+### Keeping the lead lean
+
+A Fable lead stays cheap only while its context stays small: everything in it
+is re-read at Fable rates on every turn. The context window and when it
+compacts are your harness's to manage, and the kit leaves them alone; what it
+controls is what the lead lets into its context in the first place. `LEAD.md`
+(about 6.8 KB, read at session start and after a compaction) has the lead:
+
+- **Price each step by what it leaves behind.** A spawn leaves its spec and
+  report, about 40–60 lines. The lead does a lookup itself only when the
+  output is known to be small (`grep -l`/`-c`, `git diff --stat`, the line
+  range it is about to judge); anything unbounded goes to `explorer` or
+  `researcher`, and every check goes to `verifier`. Code still always goes
+  to a worker.
+- **Pass facts on disk, not through itself.** `explorer` and `researcher`
+  write their full findings to a per-task notes file outside the repo and
+  reply in about 10 lines with the conclusion, the headings and the path. An
+  answer past ~30 lines goes to such a file even when the spec names none.
+  A coder's spec cites that file instead of the lead pasting the facts in a
+  second time.
+- **Spawn fewer, fuller workers.** One `explorer` per area with every
+  question about it, parallel only across areas that don't overlap, and
+  follow-ups to the same worker with `SendMessage`, so the lead writes only
+  the question.
+- **Read diffs for judgment.** `git diff --stat`, then the hunks with new
+  logic, user-facing behavior and the worker's Concerns. The mechanical rest
+  is read only when it is under ~100 lines; past that one `reviewer` pass
+  covers it.
+- **Recover from compaction cheaply.** A ledger of 20 lines or fewer in the
+  notes dir (goal, decisions, each worker's state, open Concerns, next step)
+  is what the lead re-reads after your harness compacts, instead of old
+  reports and diffs.
+
+The kit's standing footprint is small (`/context` under Fable on Claude Code
+2.1.332: agents ~0.9K tokens, CLAUDE.md block ~0.1K). `/fable` is a typed-only
+command (`disable-model-invocation`), `fable-method` tells a Fable session not
+to load it, and `verifier` and `researcher` start without your CLAUDE.md files
+(`omitClaudeMd`), since they take everything from their prompt.
+
+## /fable
+
+`/fable` on any nontrivial task: you (a below-Fable driver — Sonnet or Opus)
+gather the evidence, Claude Fable writes the plan — unanchored by any draft of
+yours — you execute it, and the *same* Fable agent is resumed at the end for a
+warm diff-review. Nothing fires unless you type it (this is the LITE variant —
+no auto layer).
 
 The philosophy: **the driver holds full session context and does the work;
 Fable holds the judgment.** Fable has stronger judgment but zero session
@@ -20,8 +93,6 @@ code — and Fable's job is the plan. Two touches per `/fable` — the plan
 engagement before you build, the warm review of the diff after — plus at most
 one exception-triggered mid-consult if a checkpoint or assumption Fable
 flagged fails mid-task.
-
-## What it does
 
 Run `/fable` on a nontrivial task and it drives this flow:
 
@@ -69,10 +140,9 @@ three questions (env vars skip them for non-interactive installs):
 2. **Fable review effort** (`FABLE_REVIEW_EFFORT`, recommended **medium**) —
    applied as the per-invocation override on the warm review, mid-consults, and
    cold REVIEW-ONLY engagements.
-3. **Lead mode** (`FABLE_LEAD`, default **no**) — only worth `yes` if you run
-   sessions with Fable as the driving model; it merges a ~6-line block into
-   `CLAUDE.md` behind sentinels that points Fable-led sessions at
-   `skills/fable/LEAD.md`. Below-Fable sessions ignore it.
+3. **Lead mode** (`FABLE_LEAD`, default **no**) — say `yes` if you run
+   sessions with Fable as the driving model; it merges the lead-mode block into
+   `CLAUDE.md` behind sentinels.
 
 Worker efforts are pinned in frontmatter (they cost speed, not Fable):
 verification + explore `low` · coder + smoke-tester `medium` · test-writer `high` ·
@@ -178,53 +248,14 @@ came back on Opus with the notice attached and a `fork` was refused; on 2.1.354,
 the hook's input named the calling model on a session's first call and the
 subagent's model on a nested one.
 
-## Keeping the lead lean
-
-A Fable lead stays cheap only while its context stays small: everything in it
-is re-read at Fable rates on every turn. The context window and when it
-compacts are your harness's to manage, and the kit leaves them alone; what it
-controls is what the lead lets into its context in the first place. `LEAD.md`
-(about 6.8 KB, read at session start and after a compaction) has the lead:
-
-- **Price each step by what it leaves behind.** A spawn leaves its spec and
-  report, about 40–60 lines. The lead does a lookup itself only when the
-  output is known to be small (`grep -l`/`-c`, `git diff --stat`, the line
-  range it is about to judge); anything unbounded goes to `explorer` or
-  `researcher`, and every check goes to `verifier`. Code still always goes
-  to a worker.
-- **Pass facts on disk, not through itself.** `explorer` and `researcher`
-  write their full findings to a per-task notes file outside the repo and
-  reply in about 10 lines with the conclusion, the headings and the path. An
-  answer past ~30 lines goes to such a file even when the spec names none.
-  A coder's spec cites that file instead of the lead pasting the facts in a
-  second time.
-- **Spawn fewer, fuller workers.** One `explorer` per area with every
-  question about it, parallel only across areas that don't overlap, and
-  follow-ups to the same worker with `SendMessage`, so the lead writes only
-  the question.
-- **Read diffs for judgment.** `git diff --stat`, then the hunks with new
-  logic, user-facing behavior and the worker's Concerns. The mechanical rest
-  is read only when it is under ~100 lines; past that one `reviewer` pass
-  covers it.
-- **Recover from compaction cheaply.** A ledger of 20 lines or fewer in the
-  notes dir (goal, decisions, each worker's state, open Concerns, next step)
-  is what the lead re-reads after your harness compacts, instead of old
-  reports and diffs.
-
-The kit's standing footprint is small (`/context` under Fable on Claude Code
-2.1.332: agents ~0.9K tokens, CLAUDE.md block ~0.1K). `/fable` is a typed-only
-command (`disable-model-invocation`), `fable-method` tells a Fable session not
-to load it, and `verifier` and `researcher` start without your CLAUDE.md files
-(`omitClaudeMd`), since they take everything from their prompt.
-
 ## Requirements
 
 - **Claude Fable** access (the planner agent runs on the `fable` alias, always the newest Fable; `install.sh` prompts
   for effort, recommended `high` — see below).
 - **`bun`** — for the subagent guard and the `verifier`'s delta runner. Without it `install.sh`
   installs everything else and says plainly that the guard is not active.
-- **A harness that supports warm subagent-resume** (`SendMessage` to a spawned agent). The
-  warm review resumes the plan agent; there is **no cold fallback**. If resume isn't available,
+- **For `/fable`, a harness that supports warm subagent-resume** (`SendMessage` to a spawned
+  agent); lead mode works without it. The warm review resumes the plan agent; there is **no cold fallback**. If resume isn't available,
   `/fable` detects it at preflight and stops rather than half-running.
 
 ## Tuning Fable's effort
@@ -254,7 +285,7 @@ thinking is spent once, not twice.)
 | File | Role |
 |---|---|
 | `skills/fable/SKILL.md` | The `/fable` flow + all the engagement discipline (brief format, coded-output decoding, bindingness). |
-| `skills/fable/LEAD.md` | The whole Fable-lead playbook, loaded by the optional lead-mode CLAUDE.md block (Fable-driven sessions only), context rules included. |
+| `skills/fable/LEAD.md` | The whole Fable-lead playbook, loaded by the lead-mode CLAUDE.md block (Fable-driven sessions only), context rules included. |
 | `skills/fable-method/SKILL.md` | Fable’s working method distilled for the below-Fable driver — decomposition, self-verification, next-action selection. Load at the start of any nontrivial task. |
 | `agents/fable-planner.md` | The Fable planner — writes the plan from the evidence brief; warm diff-review when resumed; opt-in critique mode. |
 | `agents/explorer.md` | Sonnet discovery worker (grounds the brief; also spawned by the planner for its own search); a long answer goes to a notes file, and the reply is its conclusion and path. |
