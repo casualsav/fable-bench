@@ -27,12 +27,15 @@ const put = (file: string, text: string) => {
 };
 const read = (file: string) => readFileSync(join(cfg, file), "utf8");
 
-function run(script: string, env: Record<string, string> = {}) {
-  const r = spawnSync("bash", [join(ROOT, script)], {
+const attempt = (script: string, env: Record<string, string> = {}) =>
+  spawnSync("bash", [join(ROOT, script)], {
     env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: cfg, FABLE_LEAD: "no", ...env },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
+
+function run(script: string, env: Record<string, string> = {}) {
+  const r = attempt(script, env);
   expect(`${script} exit ${r.status} ${r.stderr}`).toStartWith(`${script} exit 0`);
   return r;
 }
@@ -49,6 +52,55 @@ test("an agent of the user's own that shares a worker's name is kept, and put ba
   expect(read("agents/unrelated.md")).toBe("mine too\n");
   expect(existsSync(join(cfg, "agents", "coder.md"))).toBe(false);
   expect(existsSync(join(cfg, "fable-bench-kept"))).toBe(false);
+});
+
+test("an agent linked in from a dotfiles repo comes back as the same working link", () => {
+  mkdirSync(join(home, "dotfiles"));
+  writeFileSync(join(home, "dotfiles", "reviewer.md"), "my linked reviewer\n");
+  mkdirSync(join(cfg, "agents"));
+  symlinkSync("../../dotfiles/reviewer.md", join(cfg, "agents", "reviewer.md"));
+  run("install.sh");
+  expect(read("agents/reviewer.md")).toContain("name: reviewer");
+  expect(run("uninstall.sh").stdout).toContain("reviewer.md");
+  expect(lstatSync(join(cfg, "agents", "reviewer.md")).isSymbolicLink()).toBe(true);
+  expect(read("agents/reviewer.md")).toBe("my linked reviewer\n");
+});
+
+test("an uninstall that stops partway, or runs twice, never costs the user the agent it put back", () => {
+  put("agents/reviewer.md", "my own reviewer\n");
+  run("install.sh");
+  const settings = read("settings.json");
+  put("settings.json", "{ not json");
+  const stopped = attempt("uninstall.sh");
+  expect(stopped.status).toBe(1);
+  expect(stopped.stderr).toContain("not valid JSON");
+  put("settings.json", settings);
+  run("uninstall.sh");
+  expect(read("agents/reviewer.md")).toBe("my own reviewer\n");
+  run("uninstall.sh");
+  expect(read("agents/reviewer.md")).toBe("my own reviewer\n");
+});
+
+test("a stray file beside the set-aside agents, or none left there, does not stop an uninstall", () => {
+  put("agents/reviewer.md", "my own reviewer\n");
+  run("install.sh");
+  put("fable-bench-kept/agents/.DS_Store", "");
+  run("uninstall.sh");
+  expect(read("agents/reviewer.md")).toBe("my own reviewer\n");
+  expect(existsSync(join(cfg, "skills", "fable"))).toBe(false);
+  expect(existsSync(join(cfg, "fable-bench-kept", "agents", ".DS_Store"))).toBe(true);
+  run("uninstall.sh");
+});
+
+test("agents of an install from before the agent list existed are the kit's, not the user's", () => {
+  for (const skill of ["fable", "oracle"]) {
+    put(`skills/${skill}/SKILL.md`, "Spawn `fable-planner`.\n");
+    put("agents/coder.md", "an older coder of the kit's\n");
+    run("install.sh");
+    expect(existsSync(join(cfg, "fable-bench-kept"))).toBe(false);
+    run("uninstall.sh");
+    expect(existsSync(join(cfg, "agents", "coder.md"))).toBe(false);
+  }
 });
 
 test("a skill named oracle is removed only when it is the one this kit used to ship", () => {

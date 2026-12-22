@@ -54,7 +54,7 @@ mkdir -p "$CLAUDE/skills" "$CLAUDE/agents" "$CLAUDE/scripts"
 # else is written: is_ours reads what the last install left.
 SET_ASIDE=
 for a in $(agents); do
-  if [ -e "$CLAUDE/agents/$a.md" ] && ! is_ours "$a"; then
+  if present "$CLAUDE/agents/$a.md" && ! is_ours "$a"; then
     mkdir -p "$KEPT"
     mv "$CLAUDE/agents/$a.md" "$KEPT/$a.md"
     SET_ASIDE="$SET_ASIDE $a.md"

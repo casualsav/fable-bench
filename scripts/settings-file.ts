@@ -2,7 +2,8 @@
 // one key in it. The file is live config holding other tools' settings, often
 // secrets, and may be a link into a dotfiles repo: a write goes to the file the
 // link names, keeps its permissions, and lands whole or not at all.
-import { chmodSync, existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 /** The parsed settings; empty for a missing or empty file. Throws, naming the file, when it is not JSON. */
 export function readSettings(file: string): Record<string, unknown> {
@@ -15,8 +16,18 @@ export function readSettings(file: string): Record<string, unknown> {
   }
 }
 
+/** Where a write goes: the file a link names, one that does not exist yet included. */
+function targetOf(file: string): string {
+  if (existsSync(file)) return realpathSync(file);
+  try {
+    return resolve(dirname(file), readlinkSync(file));
+  } catch {
+    return file; // no such link: a new file
+  }
+}
+
 export function writeSettings(file: string, settings: Record<string, unknown>): void {
-  const target = existsSync(file) ? realpathSync(file) : file;
+  const target = targetOf(file);
   const mode = existsSync(target) ? statSync(target).mode & 0o777 : undefined;
   const tmp = `${target}.fable-bench.tmp`;
   writeFileSync(tmp, `${JSON.stringify(settings, null, 2)}\n`, { mode });
