@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  decide, loadRoster, parentModel, frontmatterModel, denyPayload, allowPayload,
+  decide, loadRoster, callerModel, parentModel, frontmatterModel, denyPayload, allowPayload,
   MANIFEST, FALLBACK_MODEL, type Roster, type Parent,
 } from "./scripts/subagent-guard.ts";
 import {
@@ -37,7 +37,7 @@ const ROSTER: Roster = new Map([
 const PARENTS: Parent[] = ["fable", "safe", "unknown"];
 // `fork` is not here: it always runs on the session's own model, so it has
 // its own rule (see "the fork" below).
-const INHERITING = ["general-purpose", "Explore", "Plan", "claude", "claude-code-guide", "unpinned"];
+const INHERITING = ["general-purpose", "Explore", "Plan", "claude", "unpinned"];
 
 const call = (tool_input: Record<string, unknown>, parent: Parent, tool_name = "Agent") =>
   decide({ tool_name, tool_input }, ROSTER, parent);
@@ -406,6 +406,44 @@ test("parentModel reads the driving model off the transcript tail", () => {
   }
 });
 
+test("an API-error entry does not hide the Fable turn before it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "subguard-synthetic-"));
+  try {
+    const p = join(dir, "t.jsonl");
+    // Claude Code writes its own error notices as assistant entries of model "<synthetic>".
+    const lines = ["claude-fable-5-2", "<synthetic>", "<synthetic>"].map((model) => ({ type: "assistant", message: { model } }));
+    writeFileSync(p, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    expect(parentModel(p)).toBe("fable");
+    writeFileSync(p, JSON.stringify(lines[1]) + "\n");
+    expect(parentModel(p)).toBe("unknown");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the model Claude Code hands the hook beats the transcript, which only older versions need", () => {
+  const dir = mkdtempSync(join(tmpdir(), "subguard-caller-"));
+  try {
+    const transcript = (model: string) => {
+      const p = join(dir, `${model}.jsonl`);
+      writeFileSync(p, JSON.stringify({ type: "assistant", message: { model } }) + "\n");
+      return p;
+    };
+    const opus = transcript("claude-opus-5-6");
+    const fable = transcript("claude-fable-5-2");
+    // Switched onto Fable since the last turn, or a Fable subagent of an Opus session.
+    expect(callerModel({ model: "claude-fable-5-2[1m]", transcript_path: opus })).toBe("fable");
+    expect(callerModel({ model: "claude-opus-5-6", transcript_path: fable })).toBe("safe");
+    // A session's first turn: the transcript holds no assistant entry yet.
+    expect(callerModel({ model: "claude-sonnet-5-6", transcript_path: join(dir, "missing.jsonl") })).toBe("safe");
+    expect(callerModel({ transcript_path: fable })).toBe("fable");
+    expect(callerModel({ model: "", transcript_path: fable })).toBe("fable");
+    expect(callerModel({})).toBe("unknown");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the hook binary rewrites under a Fable transcript and says nothing under a Sonnet one", () => {
   const dir = mkdtempSync(join(tmpdir(), "subguard-e2e-"));
   try {
@@ -434,6 +472,21 @@ test("the hook binary rewrites under a Fable transcript and says nothing under a
     expect(out.updatedInput).toEqual({ subagent_type: "general-purpose", prompt: "go", model: FALLBACK_MODEL });
     expect(out.additionalContext).toContain("explorer");
     expect(out.permissionDecision).toBeUndefined();
+
+    // Claude Code's own agents that run on a small model are left on it, unless an agent file takes the name.
+    expect(run({ subagent_type: "web-fetch", prompt: "read" }, fable).stdout.trim()).toBe("");
+    expect(run({ subagent_type: "claude-code-guide", prompt: "ask" }, fable).stdout.trim()).toBe("");
+    writeFileSync(join(dir, "agents", "statusline-setup.md"), "---\nname: statusline-setup\n---\nbody\n");
+    expect(JSON.parse(run({ subagent_type: "statusline-setup", prompt: "go" }, fable).stdout).hookSpecificOutput.updatedInput.model)
+      .toBe(FALLBACK_MODEL);
+
+    // The model in the hook's input decides over the transcript's.
+    const switched = spawnSync("bun", [join(import.meta.dir, "scripts", "subagent-guard.ts")], {
+      input: JSON.stringify({ tool_name: "Agent", tool_input: { subagent_type: "Explore" }, transcript_path: sonnet, model: "claude-fable-5-2" }),
+      env: { ...process.env, CLAUDE_CONFIG_DIR: dir },
+      encoding: "utf8",
+    });
+    expect(JSON.parse(switched.stdout).hookSpecificOutput.updatedInput.model).toBe(FALLBACK_MODEL);
 
     // Same call from a Sonnet-led session: nothing at all.
     expect(run({ subagent_type: "general-purpose", prompt: "go" }, sonnet).stdout.trim()).toBe("");
