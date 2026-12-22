@@ -19,11 +19,13 @@ export function readSettings(file: string): Record<string, unknown> {
 /** Where a write goes: the file a link names, one that does not exist yet included. */
 function targetOf(file: string): string {
   if (existsSync(file)) return realpathSync(file);
+  let next: string;
   try {
-    return resolve(dirname(file), readlinkSync(file));
+    next = readlinkSync(file);
   } catch {
-    return file; // no such link: a new file
+    return file; // not a link: a new file
   }
+  return targetOf(resolve(realpathSync(dirname(file)), next));
 }
 
 export function writeSettings(file: string, settings: Record<string, unknown>): void {

@@ -51,14 +51,21 @@ case " yes no " in *" $LEAD "*) ;; *) echo "FABLE_LEAD must be yes or no" >&2; e
 mkdir -p "$CLAUDE/skills" "$CLAUDE/agents" "$CLAUDE/scripts"
 
 # An agent of the user's own under a worker's name is set aside, not overwritten. Before anything
-# else is written: is_ours reads what the last install left.
+# else is written: is_ours reads what the last install left. Every name is looked at before any file
+# moves, so a refusal leaves all of them where they were.
 SET_ASIDE=
 for a in $(agents); do
   if present "$CLAUDE/agents/$a.md" && ! is_ours "$a"; then
-    mkdir -p "$KEPT"
-    mv "$CLAUDE/agents/$a.md" "$KEPT/$a.md"
+    if present "$KEPT/$a.md"; then
+      echo "$CLAUDE/agents/$a.md and $KEPT/$a.md are both yours: move one of them elsewhere, then run this again." >&2
+      exit 1
+    fi
     SET_ASIDE="$SET_ASIDE $a.md"
   fi
+done
+for f in $SET_ASIDE; do
+  mkdir -p "$KEPT"
+  mv "$CLAUDE/agents/$f" "$KEPT/$f"
 done
 
 rm -rf "$CLAUDE/skills/fable" "$CLAUDE/skills/fable-method"

@@ -130,10 +130,24 @@ test("linked settings.json and CLAUDE.md stay links, and settings.json keeps its
   expect(statSync(join(dot, "settings.json")).mode & 0o777).toBe(0o600);
 });
 
-test("uninstalling without bun says which hook is left to remove", () => {
+test("uninstalling without bun says which hook is left, and a later run with bun removes it", () => {
   run("install.sh");
   // The system's own tools only: no bun on the PATH.
   expect(run("uninstall.sh", { PATH: "/usr/bin:/bin" }).stderr).toContain("fable-bench:subagent-guard");
+  run("uninstall.sh");
+  expect(JSON.parse(read("settings.json")).hooks).toBeUndefined();
+});
+
+test("a second agent of the user's own under one name is refused, not written over the first", () => {
+  put("fable-bench-kept/agents/coder.md", "my first coder\n");
+  put("agents/coder.md", "my second coder\n");
+  put("agents/explorer.md", "my explorer\n");
+  const r = attempt("install.sh");
+  expect(r.status).toBe(1);
+  expect(r.stderr).toContain("both yours");
+  expect(read("fable-bench-kept/agents/coder.md")).toBe("my first coder\n");
+  expect(read("agents/coder.md")).toBe("my second coder\n");
+  expect(read("agents/explorer.md")).toBe("my explorer\n");
 });
 
 test("without lead mode no CLAUDE.md appears", () => {
