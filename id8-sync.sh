@@ -8,7 +8,10 @@ set -euo pipefail
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLAUDE="${CLAUDE_CONFIG_DIR:?ID8 runs this with CLAUDE_CONFIG_DIR set}"
 
+# shellcheck source=scripts/install-lib.sh
+. "$SRC/scripts/install-lib.sh"
+
 FABLE_ID8_SYNC=1 "$SRC/install.sh" </dev/null >/dev/null
 
 mkdir -p "$CLAUDE/id8-model-prompts"
-sed "s|@CONFIG_DIR@|$CLAUDE|g" "$SRC/id8-fable-lead.md" > "$CLAUDE/id8-model-prompts/fable.md"
+fill_in @CONFIG_DIR@ "$SRC/id8-fable-lead.md" > "$CLAUDE/id8-model-prompts/fable.md"

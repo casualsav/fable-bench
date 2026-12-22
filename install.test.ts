@@ -162,6 +162,13 @@ test("a lead-mode block that lost its end marker costs the user none of their ow
   expect(read("CLAUDE.md")).toContain("my rules after it");
 });
 
+test("the verifier is told where its delta runner is installed", () => {
+  run("install.sh");
+  const path = read("agents/verifier.md").match(/bun "([^"]+)" --against/)?.[1];
+  expect(path).toBe(join(cfg, "scripts", "verify-against.ts"));
+  expect(existsSync(path as string)).toBe(true);
+});
+
 test("the installed hook command runs from a path with a space in it", () => {
   run("install.sh");
   const command = JSON.parse(read("settings.json")).hooks.PreToolUse[0].hooks[0].command;

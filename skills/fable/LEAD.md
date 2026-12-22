@@ -56,7 +56,8 @@ every line of output.
 - Facts travel on disk, not through you. Pick one notes dir per task, an
   absolute path under `${TMPDIR:-/tmp}/fable-notes/`. Have `explorer` and
   `researcher` write their full findings to a file there you name, and
-  return the conclusion and the path in ≲10 lines. A spec's FACTS part names
+  return the conclusion and the path in ≲10 lines; asked for a long report
+  with no file named, they make one and give you its path. A spec's FACTS part names
   that file and the sections the worker needs; paste only the lines you
   judged yourself. Read a notes file only for the part you are about to
   judge.

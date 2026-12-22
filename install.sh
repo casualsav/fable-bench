@@ -76,8 +76,11 @@ for a in $(agents); do
   cp -a "$SRC/agents/$a.md" "$CLAUDE/agents/$a.md"
 done
 
-# The verifier's delta runner (verifier.md invokes it by this installed path).
+# The verifier's delta runner. verifier.md finds it by the variable Claude Code fills in for a
+# plugin's agents; a user-level agent gets no such help, so its path is written in here.
 cp -a "$SRC/scripts/verify-against.ts" "$CLAUDE/scripts/verify-against.ts"
+# shellcheck disable=SC2016 # the variable's name is what is being replaced
+fill_in '${CLAUDE_PLUGIN_ROOT}' "$SRC/agents/verifier.md" > "$CLAUDE/agents/verifier.md"
 
 # The subagent guard: a PreToolUse hook on the Agent tool. An Agent call that
 # pins no model inherits the PARENT session's model, which is how an unnamed
@@ -121,9 +124,8 @@ done
 if [ "$LEAD" = yes ]; then
   # The begin marker must stand on a line of its own to be found again.
   if [ -s "$CMD" ] && [ -n "$(tail -c1 "$CMD")" ]; then echo >> "$CMD"; fi
-  # awk, not sed: the config dir is inserted as a literal, whatever characters it holds.
   { echo '<!-- fable-bench:begin -->'
-    DIR="$CLAUDE" awk '{ while ((i = index($0, "@CONFIG_DIR@"))) $0 = substr($0, 1, i - 1) ENVIRON["DIR"] substr($0, i + 12); print }' "$SRC/CLAUDE-fable-bench.md"
+    fill_in @CONFIG_DIR@ "$SRC/CLAUDE-fable-bench.md"
     echo '<!-- fable-bench:end -->'; } >> "$CMD"
 fi
 

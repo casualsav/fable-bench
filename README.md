@@ -194,7 +194,8 @@ controls is what the lead lets into its context in the first place. `LEAD.md`
   to a worker.
 - **Pass facts on disk, not through itself.** `explorer` and `researcher`
   write their full findings to a per-task notes file outside the repo and
-  reply in about 10 lines with the conclusion, the headings and the path.
+  reply in about 10 lines with the conclusion, the headings and the path. An
+  answer past ~30 lines goes to such a file even when the spec names none.
   A coder's spec cites that file instead of the lead pasting the facts in a
   second time.
 - **Spawn fewer, fuller workers.** One `explorer` per area with every
@@ -256,7 +257,7 @@ thinking is spent once, not twice.)
 | `skills/fable/LEAD.md` | The whole Fable-lead playbook, loaded by the optional lead-mode CLAUDE.md block (Fable-driven sessions only), context rules included. |
 | `skills/fable-method/SKILL.md` | Fable’s working method distilled for the below-Fable driver — decomposition, self-verification, next-action selection. Load at the start of any nontrivial task. |
 | `agents/fable-planner.md` | The Fable planner — writes the plan from the evidence brief; warm diff-review when resumed; opt-in critique mode. |
-| `agents/explorer.md` | Sonnet discovery worker (grounds the brief; also spawned by the planner for its own search); under a Fable lead it writes its findings to the task's notes file. |
+| `agents/explorer.md` | Sonnet discovery worker (grounds the brief; also spawned by the planner for its own search); a long answer goes to a notes file, and the reply is its conclusion and path. |
 | `agents/researcher.md` | Sonnet web/docs research worker: searches and fetches, returns a sourced, dated summary; never writes to the repo. |
 | `agents/verifier.md` | Haiku test/lint/build runner (returns distilled pass/fail for self-verify). |
 | `agents/coder.md` | Opus worker (the `opus` alias): small, precisely-specced fixes. Gated by `reviewer`. |

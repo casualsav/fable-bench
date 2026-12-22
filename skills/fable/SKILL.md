@@ -248,11 +248,12 @@ Fable replies in a coded, exception-based format because its OUTPUT bills at 5×
 ## Never consult Fable about
 - **Intent ambiguity** — Fable has no access to the user's intent and would guess in
   output tokens, its most expensive channel. Two divergent readings where the wrong pick costs a redo: ask the USER one line.
-- **Silent-fallback domains.** Two things trip Fable's classifiers, and a refusal
-  (`stop_reason: refusal`) silently falls back to Opus 4.8 — you get Opus judgment while
-  believing you consulted Fable: (1) any brief wording that asks Fable to echo, transcribe,
+- **Silent-fallback domains.** Three things trip Fable's classifiers, and a flagged
+  request is re-run on an older Opus — you get Opus judgment while believing you
+  consulted Fable: (1) any brief wording that asks Fable to echo, transcribe,
   or explain its internal reasoning ("show your thinking / why you concluded X" — the coded
   findings format is safe: it compresses conclusions, not thinking); (2) offensive-security
   work (exploits, malware, attack tooling — even benign hardening tasks can trip it) and
-  biology / life-sciences content — keep those tasks off `/fable` entirely. The missing
+  biology / life-sciences content; (3) research on building large language models — keep
+  those tasks off `/fable` entirely. The missing
   `END` line is your mechanical detector for a fallback that slipped through.
