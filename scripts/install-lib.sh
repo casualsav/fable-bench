@@ -11,6 +11,10 @@ KEPT="$CLAUDE/fable-bench-kept/agents"
 
 agents() { printf '%s\n' explorer researcher fable-planner verifier coder engineer test-writer reviewer smoke-tester; }
 
+# present <path>: a file, or a link even when it names nothing. An agent linked in from a dotfiles
+# repo by a relative path names nothing while it is set aside, one folder further down.
+present() { [ -e "$1" ] || [ -L "$1" ]; }
+
 # is_ours <agent>: whether agents/<agent>.md is a copy an earlier install put there. The manifest
 # lists those; an install from before the manifest existed is known by its skill, under either name.
 is_ours() {

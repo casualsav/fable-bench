@@ -34,9 +34,12 @@ remove_old_oracle
 rm -f "$MANIFEST"
 PUT_BACK=
 for f in "$KEPT"/*.md; do
-  if [ ! -e "$f" ]; then continue; fi # the pattern itself, when nothing is set aside
-  mv -n "$f" "$CLAUDE/agents/"
-  if [ ! -e "$f" ]; then PUT_BACK="$PUT_BACK $(basename "$f")"; fi
+  if ! present "$f"; then continue; fi # the pattern itself, when nothing is set aside
+  name="$(basename "$f")"
+  # A file the user has put there since stays, and the one set aside stays where it is.
+  if present "$CLAUDE/agents/$name"; then continue; fi
+  mv "$f" "$CLAUDE/agents/$name"
+  PUT_BACK="$PUT_BACK $name"
 done
 if [ -d "$KEPT" ]; then
   # Anything else in there was put there by someone else, and stays.

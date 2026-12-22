@@ -54,6 +54,18 @@ test("an agent of the user's own that shares a worker's name is kept, and put ba
   expect(existsSync(join(cfg, "fable-bench-kept"))).toBe(false);
 });
 
+test("an agent linked in from a dotfiles repo comes back as the same working link", () => {
+  mkdirSync(join(home, "dotfiles"));
+  writeFileSync(join(home, "dotfiles", "reviewer.md"), "my linked reviewer\n");
+  mkdirSync(join(cfg, "agents"));
+  symlinkSync("../../dotfiles/reviewer.md", join(cfg, "agents", "reviewer.md"));
+  run("install.sh");
+  expect(read("agents/reviewer.md")).toContain("name: reviewer");
+  expect(run("uninstall.sh").stdout).toContain("reviewer.md");
+  expect(lstatSync(join(cfg, "agents", "reviewer.md")).isSymbolicLink()).toBe(true);
+  expect(read("agents/reviewer.md")).toBe("my linked reviewer\n");
+});
+
 test("an uninstall that stops partway, or runs twice, never costs the user the agent it put back", () => {
   put("agents/reviewer.md", "my own reviewer\n");
   run("install.sh");
