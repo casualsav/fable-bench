@@ -9,8 +9,9 @@
 // provenance (MEASURED:) line per run and a per-failure rerun: invocation.
 //
 // Strictly descriptive: every verdict here is a diff of two measurements. An
-// instrument failure (worktree, install, unreadable junit) is reported as an
-// instrument failure and exits 2 — it is never folded into a classification.
+// instrument failure (worktree, install, unreadable junit, a red exit no failure
+// accounts for) is reported as an instrument failure and exits 2 — it is never
+// folded into a classification, and never read as green.
 // Exit codes: 0 no new failures · 1 new failures · 2 instrument error.
 //
 // Suite command must be `bun test`-shaped (junit comes from bun's own reporter);
@@ -20,7 +21,7 @@
 // agents run): ~/.claude/scripts/verify-against.ts — keep byte-identical.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 
@@ -40,6 +41,9 @@ export type Verdict =
   | { kind: "new-test-absent" }
   | { kind: "new-file-absent" }
   | { kind: "unclassifiable" };
+
+/** Stands in for a test name where a file broke outside its tests — an import that does not resolve, a throw between tests. */
+export const OUTSIDE_TESTS = "(error outside any test)";
 
 const unescapeXml = (s: string) =>
   s
@@ -78,8 +82,28 @@ export function classifyFailure(cur: CaseResult, ref: RefReading): Verdict {
   if (!ref.ok) return { kind: "unclassifiable" };
   const key = `${cur.file} :: ${cur.name}`;
   const at = ref.cases.get(key);
-  if (!at) return { kind: "new-test-absent" };
-  return at.failed ? { kind: "pre-existing" } : { kind: "new" };
+  if (at) return at.failed ? { kind: "pre-existing" } : { kind: "new" };
+  if (cur.name === OUTSIDE_TESTS) return { kind: "new" }; // the ref run was readable and had no such error
+  // A file that broke outside its tests at the ref may never have reached this one.
+  if (ref.cases.has(`${cur.file} :: ${OUTSIDE_TESTS}`)) return { kind: "unclassifiable" };
+  return { kind: "new-test-absent" };
+}
+
+/**
+ * The files bun reports an error outside any test for; "" stands for one it
+ * names no file for. Bun counts these in its exit code and prints them under
+ * the file's `<path>:` header, but leaves them out of the junit report, so a
+ * file that never loaded would otherwise look like a file with no failures.
+ */
+export function filesBrokenOutsideTests(output: string): Set<string> {
+  const files = new Set<string>();
+  let file = "";
+  for (const line of output.split("\n")) {
+    const header = line.match(/^(?:::group::)?(\S.*\.[cm]?[jt]sx?):$/);
+    if (header) file = header[1];
+    else if (line.startsWith("# Unhandled error between tests")) files.add(file);
+  }
+  return files;
 }
 
 // ---------------- CLI half ----------------
@@ -87,10 +111,10 @@ export function classifyFailure(cur: CaseResult, ref: RefReading): Verdict {
 interface Run {
   cmdShown: string;
   cwd: string;
-  status: number | null;
-  junitPath: string;
-  junitOk: boolean;
   cases: Map<string, CaseResult>;
+  /** Why `cases` cannot be trusted, when it cannot. */
+  unreadable?: string;
+  output: string;
   finished: string;
 }
 
@@ -108,26 +132,44 @@ function treeStamp(cwd: string): string {
 
 function runJunit(cmd: string[], cwd: string, junitPath: string): Run {
   const full = [...cmd, "--reporter=junit", `--reporter-outfile=${junitPath}`];
-  const r = spawnSync(full[0], full.slice(1), { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  const junitOk = existsSync(junitPath);
-  return {
+  // To a file, not a pipe: spawnSync kills a child whose piped output passes 1 MB.
+  const logPath = `${junitPath}.log`;
+  const log = openSync(logPath, "w");
+  const r = spawnSync(full[0], full.slice(1), { cwd, stdio: ["ignore", log, log] });
+  closeSync(log);
+  const output = readFileSync(logPath, "utf8");
+  const run: Run = {
     cmdShown: cmd.join(" "),
     cwd,
-    status: r.status,
-    junitPath,
-    junitOk,
-    cases: junitOk ? parseJunit(readFileSync(junitPath, "utf8")) : new Map(),
+    cases: new Map(),
+    output,
     finished: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
   };
+  const ended = r.error ? r.error.message : r.signal ? `killed by ${r.signal}` : `exit ${r.status}`;
+  if (r.error || r.signal) return { ...run, unreadable: ended };
+  const reported = existsSync(junitPath);
+  if (reported) run.cases = parseJunit(readFileSync(junitPath, "utf8"));
+  for (const file of filesBrokenOutsideTests(output)) {
+    if (!file) return { ...run, unreadable: `${ended}, an error outside any test in a file bun does not name` };
+    run.cases.set(`${file} :: ${OUTSIDE_TESTS}`, { file, name: OUTSIDE_TESTS, failed: true });
+  }
+  const anyFailed = [...run.cases.values()].some((c) => c.failed);
+  // bun writes no report when no file loaded: the broken files are then the whole reading.
+  if (!reported && !anyFailed) return { ...run, unreadable: `${ended}, no junit report` };
+  if (r.status !== 0 && !anyFailed) return { ...run, unreadable: `${ended}, yet no test failed` };
+  return run;
 }
 
+const readingOf = (run: Run): RefReading => (run.unreadable ? { ok: false } : { ok: true, cases: run.cases });
+
 function measuredLine(run: Run, treeLabel: string): string {
-  const src = run.junitOk ? `counts read from junit ${run.junitPath}` : "junit MISSING — run unreadable";
+  const src = run.unreadable ? `UNREADABLE: ${run.unreadable}` : "counts read from bun's junit report";
   return `MEASURED: \`${run.cmdShown}\` · cwd ${run.cwd} · ${treeLabel} · ${src} · finished ${run.finished}`;
 }
 
 function rerunLine(cmd: string[], file: string, name: string): string {
   if (cmd[0] === "bun" && cmd.includes("test")) {
+    if (name === OUTSIDE_TESTS) return `rerun: bun test ${file}`;
     // Rerun with the leaf test name — bun -t matches the test's own name.
     const leaf = name.includes(" > ") ? name.slice(name.lastIndexOf(" > ") + 3) : name;
     return `rerun: bun test ${file} -t "${leaf.replace(/"/g, '\\"')}"`;
@@ -135,12 +177,13 @@ function rerunLine(cmd: string[], file: string, name: string): string {
   return `rerun: unknown — suite invoked via \`${cmd.join(" ")}\``;
 }
 
+/** Ends the run as an instrument error. Thrown, so main's clean-up still runs: process.exit would skip it. */
 function fail2(msg: string): never {
-  console.error(`instrument error: ${msg}`);
-  process.exit(2);
+  throw new Error(msg);
 }
 
-function main() {
+/** Runs the comparison and returns the exit code. */
+function main(): number {
   const argv = process.argv.slice(2);
   const sep = argv.indexOf("--");
   if (sep < 0) fail2("usage: verify-against.ts --against <ref> [--full] [--no-install] -- <suite cmd…>");
@@ -165,57 +208,51 @@ function main() {
     // 1. Current tree, whole suite.
     const cur = runJunit(cmd, cwd, join(scratch, "current.xml"));
     console.log(measuredLine(cur, treeStamp(cwd)));
-    if (!cur.junitOk) fail2("current-tree run produced no junit file");
+    if (cur.unreadable)
+      fail2(`current-tree run is unreadable (${cur.unreadable}); its output ends:\n${cur.output.trimEnd().split("\n").slice(-15).join("\n")}`);
     const failures = [...cur.cases.values()].filter((c) => c.failed);
 
     if (failures.length === 0 && !full) {
       console.log(`\nSUMMARY: 0 failures in current tree — nothing to compare against ${ref}`);
-      process.exit(0);
+      return 0;
     }
 
     // 2. Ref tree.
     const wt = git(cwd, ["worktree", "add", "--detach", wtDir, ref]);
     if (wt.status !== 0) fail2(`git worktree add failed: ${wt.stderr.trim()}`);
     wtAdded = true;
+    // The same directory inside the ref's tree: cwd may be a package below the repo's root.
+    const refCwd = join(wtDir, git(cwd, ["rev-parse", "--show-prefix"]).stdout.trim());
     const refSha = git(wtDir, ["rev-parse", "--short", "HEAD"]).stdout.trim();
     let installed = "no lockfile — skipped";
-    if (!noInstall && existsSync(join(wtDir, "bun.lock"))) {
-      const inst = spawnSync("bun", ["install", "--frozen-lockfile"], { cwd: wtDir, encoding: "utf8" });
+    if (!noInstall && [refCwd, wtDir].some((d) => existsSync(join(d, "bun.lock")))) {
+      const inst = spawnSync("bun", ["install", "--frozen-lockfile"], { cwd: refCwd, stdio: "ignore" });
       installed = inst.status === 0 ? "yes" : "FAILED (ref runs may be unreadable)";
     } else if (noInstall) installed = "skipped (--no-install)";
-    console.log(`AGAINST ${ref} (${refSha}) · worktree ${wtDir} · installed deps: ${installed}`);
+    console.log(`AGAINST ${ref} (${refSha}) · temporary worktree ${wtDir} · installed deps: ${installed}`);
 
     // 3. Ref readings: whole suite once (--full), else per failing file.
     const refReadings = new Map<string, RefReading>(); // by current-tree file path
     const failingFiles = [...new Set(failures.map((f) => f.file))];
+    const atRef = (f: string) => (isAbsolute(f) ? relative(cwd, f) : f);
+    const fileAbsent = new Set(failingFiles.filter((f) => git(cwd, ["cat-file", "-e", `${ref}:./${atRef(f)}`]).status !== 0));
     if (full) {
-      const run = runJunit(cmd, wtDir, join(scratch, "ref-full.xml"));
+      const run = runJunit(cmd, refCwd, join(scratch, "ref-full.xml"));
       console.log(measuredLine(run, `worktree @ ${refSha} (clean)`));
-      const reading: RefReading = run.junitOk ? { ok: true, cases: run.cases } : { ok: false };
-      for (const f of failingFiles) refReadings.set(f, reading);
+      for (const f of failingFiles) refReadings.set(f, readingOf(run));
       // --full extra: fixed-at-current.
       const fixed = [...run.cases.values()].filter((c) => c.failed && cur.cases.get(`${c.file} :: ${c.name}`)?.failed === false);
       for (const c of fixed) console.log(`FIXED        ${c.file} :: ${c.name} — at ${ref}(${refSha}): FAIL · here: PASS`);
     } else {
       for (const f of failingFiles) {
-        const rel = isAbsolute(f) ? relative(cwd, f) : f;
-        if (git(cwd, ["cat-file", "-e", `${ref}:${rel}`]).status !== 0) {
-          refReadings.set(f, { ok: true, cases: new Map() }); // absent file: measured absence, not an error
-          continue;
-        }
-        const run = runJunit([...cmd, rel], wtDir, join(scratch, `ref-${refReadings.size}.xml`));
+        if (fileAbsent.has(f)) continue; // measured absence, not an error: nothing to run
+        const run = runJunit([...cmd, atRef(f)], refCwd, join(scratch, `ref-${refReadings.size}.xml`));
         console.log(measuredLine(run, `worktree @ ${refSha} (clean)`));
-        refReadings.set(f, run.junitOk ? { ok: true, cases: run.cases } : { ok: false });
+        refReadings.set(f, readingOf(run));
       }
     }
 
     // 4. Classify and report.
-    const fileAbsent = new Set(
-      failingFiles.filter((f) => {
-        const rel = isAbsolute(f) ? relative(cwd, f) : f;
-        return git(cwd, ["cat-file", "-e", `${ref}:${rel}`]).status !== 0;
-      }),
-    );
     let nNew = 0, nPre = 0, nUncl = 0;
     console.log("");
     for (const f of failures) {
@@ -234,11 +271,21 @@ function main() {
       console.log(`             ${rerunLine(cmd, f.file, f.name)}`);
     }
     console.log(`\nSUMMARY: ${nNew} new · ${nPre} pre-existing · ${nUncl} unclassifiable`);
-    process.exit(nUncl > 0 ? 2 : nNew > 0 ? 1 : 0);
+    return nUncl > 0 ? 2 : nNew > 0 ? 1 : 0;
   } finally {
-    if (wtAdded) git(cwd, ["worktree", "remove", "--force", wtDir]);
+    if (wtAdded) {
+      const removed = git(cwd, ["worktree", "remove", "--force", wtDir]);
+      if (removed.status !== 0) console.error(`could not remove the worktree ${wtDir}: ${removed.stderr.trim()}`);
+    }
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {
+  try {
+    process.exitCode = main();
+  } catch (e) {
+    console.error(`instrument error: ${e instanceof Error ? e.message : e}`);
+    process.exitCode = 2;
+  }
+}

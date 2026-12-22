@@ -11,10 +11,10 @@
 // what catches it.
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { classifyFailure, parseJunit } from "./scripts/verify-against.ts";
+import { dirname, join } from "node:path";
+import { classifyFailure, OUTSIDE_TESTS, parseJunit } from "./scripts/verify-against.ts";
 
 const SCRIPT = join(import.meta.dir, "scripts", "verify-against.ts");
 
@@ -103,6 +103,91 @@ test("e2e: unresolvable ref is an instrument error — exit 2, nothing classifie
   expect(out).not.toContain("PRE-EXISTING");
 }, 60_000);
 
+/** A throwaway repo with `before` committed and `now` written over it, handed to `use` and removed. */
+function withRepo(before: Record<string, string>, now: Record<string, string>, use: (dir: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), "verify-against-case-"));
+  const write = (files: Record<string, string>) => {
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, f)), { recursive: true });
+      writeFileSync(join(dir, f), text);
+    }
+  };
+  try {
+    sh(dir, "git", ["init", "-q"]);
+    write(before);
+    sh(dir, "git", ["add", "-A"]);
+    sh(dir, "git", ["-c", "user.email=fixture@test", "-c", "user.name=fixture", "commit", "-qm", "ref"]);
+    write(now);
+    use(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const PASSING = 'import { test, expect } from "bun:test";\ntest("ok", () => { expect(1).toBe(1); });\n';
+const FAILING = PASSING.replace("toBe(1)", "toBe(2)");
+const UNLOADABLE = `import { gone } from "./gone";\n${PASSING}test("uses it", () => { gone(); });\n`;
+
+test("e2e: a test file that fails to load is a failure, not a green run", () => {
+  withRepo({ "a.test.ts": PASSING, "b.test.ts": PASSING, "old.test.ts": UNLOADABLE }, { "b.test.ts": UNLOADABLE }, (dir) => {
+    const r = runScript(["--against", "HEAD", "--", "bun", "test"], dir);
+    expect(r.stdout).toContain(`NEW          b.test.ts :: ${OUTSIDE_TESTS}`);
+    expect(r.stdout).toContain(`PRE-EXISTING old.test.ts :: ${OUTSIDE_TESTS}`);
+    expect(r.stdout).toContain("SUMMARY: 1 new · 1 pre-existing · 0 unclassifiable");
+    expect(r.stdout).toMatch(/rerun: bun test b\.test\.ts$/m);
+    expect(r.status).toBe(1);
+  });
+}, 60_000);
+
+test("e2e: a suite that exits red with no failing test to show for it is an instrument error, never green", () => {
+  // Every test passes; bun exits 1 because the coverage threshold is missed.
+  const files = {
+    "bunfig.toml": "[test]\ncoverage = true\ncoverageThreshold = 1.0\n",
+    "lib.ts": "export const used = () => 1;\nexport const unused = () => {\n  return 2;\n};\n",
+    "a.test.ts": `import { used } from "./lib";\n${PASSING}test("lib", () => { expect(used()).toBe(1); });\n`,
+  };
+  withRepo(files, {}, (dir) => {
+    const r = runScript(["--against", "HEAD", "--", "bun", "test"], dir);
+    expect(r.stderr).toContain("instrument error");
+    expect(r.stdout).not.toContain("SUMMARY");
+    expect(r.status).toBe(2);
+  });
+}, 60_000);
+
+test("e2e: a run leaves no worktree in the repo and nothing in the temp dir, whatever its outcome", () => {
+  withRepo({ "a.test.ts": PASSING }, { "a.test.ts": FAILING }, (dir) => {
+    const temp = mkdtempSync(join(tmpdir(), "verify-against-temp-"));
+    try {
+      const run = (...cmd: string[]) =>
+        spawnSync("bun", [SCRIPT, "--against", "HEAD", "--", ...cmd], { cwd: dir, encoding: "utf8", env: { ...process.env, TMPDIR: temp } });
+      expect(run("bun", "test").status).toBe(1);
+      expect(run("bun", "test", "no-such-file").status).toBe(2);
+      expect(sh(dir, "git", ["worktree", "list"]).trim().split("\n")).toHaveLength(1);
+      expect(readdirSync(temp).filter((f) => f.startsWith("verify-against-"))).toEqual([]);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+}, 60_000);
+
+test("e2e: a suite that prints megabytes is still measured", () => {
+  const loud = FAILING.replace("{ expect", '{ for (let i = 0; i < 3000; i++) console.log("x".repeat(1000)); expect');
+  withRepo({ "a.test.ts": PASSING }, { "a.test.ts": loud }, (dir) => {
+    const r = runScript(["--against", "HEAD", "--", "bun", "test"], dir);
+    expect(r.stdout).toContain("NEW          a.test.ts :: ok");
+    expect(r.status).toBe(1);
+  });
+}, 60_000);
+
+test("e2e: run from a package inside the repo, files are compared with that package at the ref", () => {
+  withRepo({ "pkg/a.test.ts": FAILING, "pkg/b.test.ts": PASSING }, { "pkg/b.test.ts": FAILING }, (dir) => {
+    const r = runScript(["--against", "HEAD", "--", "bun", "test"], join(dir, "pkg"));
+    expect(r.stdout).toContain("PRE-EXISTING a.test.ts :: ok");
+    expect(r.stdout).toContain("NEW          b.test.ts :: ok");
+    expect(r.status).toBe(1);
+  });
+}, 60_000);
+
 // ---- known-answer controls on the classifier itself ----
 
 const CUR_FAIL = { file: "a.test.ts", name: "t1", failed: true };
@@ -122,6 +207,11 @@ test("control: ref shows the same test red → pre-existing; green → new", () 
 test("control: test present nowhere in the ref junit → new (test absent)", () => {
   const other = new Map([["a.test.ts :: other", { file: "a.test.ts", name: "other", failed: false }]]);
   expect(classifyFailure(CUR_FAIL, { ok: true, cases: other }).kind).toBe("new-test-absent");
+});
+
+test("control: a file that never loaded at the ref says nothing about its tests there", () => {
+  const broken = new Map([[`a.test.ts :: ${OUTSIDE_TESTS}`, { file: "a.test.ts", name: OUTSIDE_TESTS, failed: true }]]);
+  expect(classifyFailure(CUR_FAIL, { ok: true, cases: broken }).kind).toBe("unclassifiable");
 });
 
 test("parseJunit reads bun's real format, nested describes and entities included", () => {
