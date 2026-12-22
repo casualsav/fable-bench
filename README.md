@@ -136,8 +136,8 @@ registers a `PreToolUse` hook on the `Agent` tool in `~/.claude/settings.json`
 to close it — a hook rather than a setting, because the rule is for Fable-led
 sessions only and a settings default would be box-wide.
 
-The hook decides from the tool input, the installed agent files and the session
-transcript — no model call, no network:
+The hook decides from its own input and the installed agent files — no model
+call, no network:
 
 - **Under a Fable-led parent**, a spawn that would inherit — `general-purpose`,
   `Explore`, `Plan`, an agent file with no `model:`, a call with no
@@ -151,32 +151,29 @@ transcript — no model call, no network:
   so it cannot be pinned.
 - **Always allowed untouched:** a `subagent_type` whose agent file — user-level
   or the project's own `.claude/agents` — pins a non-Fable `model:`, since it
-  cannot inherit, and any other call passing an explicit non-Fable `model`.
+  cannot inherit; any other call passing an explicit non-Fable `model`; and
+  Claude Code's own `web-fetch`, `claude-code-guide` and `statusline-setup`,
+  which run on Haiku or Sonnet and would only be raised to Opus.
 - **Always denied:** a spawn whose `model` names Fable or Mythos. No subagent
   runs on Fable.
 - **`fable-planner` is denied under a Fable-led parent**: its frontmatter pins
-  Fable, a frontmatter pin beats the tool input, and a Fable lead is already
-  the planner. Below-Fable parents spawn it as usual — that is what `/fable` is.
+  Fable, and a Fable lead is already the planner. Below-Fable parents spawn it as usual — that is what `/fable` is.
 
-The parent's model is not handed to the hook (measured 2026-09-20 against
-Claude Code 2.1.278: the hook input carries `agent_id`, `agent_type`, `effort`
-and the tool input but no model, and the hook's environment exposes
-`CLAUDE_EFFORT` and no model variable), so the hook reads the last assistant
-entry in `transcript_path`. Measured limit: assistant entries are flushed a turn
-behind, so inside a session's **first** assistant turn there is nothing to read
-yet. That reads unknown and **fails closed** — the spawn is pinned to Opus
-rather than left to inherit — except for `fable-planner`, which only a *proven*
+Claude Code 2.1.345 and later tell the hook which model is making the call, a
+subagent's own model when a subagent is the one spawning, so the guard is right
+from a session's first action, straight after a `/model` switch, and for nested
+spawns. On an older version it reads the last assistant entry in the session
+transcript instead. That entry is a turn behind, and inside the **first** turn
+there is none: the guard then **fails closed**, pinning the spawn to Opus rather
+than leaving it to inherit, except for `fable-planner`, which only a *proven*
 Fable parent blocks, so `/fable` typed as a session's first action still works.
 
-Both mechanisms were proved live on 2.1.278 with throwaway Sonnet sessions: a
-hook's `updatedInput` really does change the model the subagent runs on (a
-`general-purpose` spawn came back as `claude-haiku-4-5-20251001` after a probe
-hook pinned it), and `additionalContext` on an allowed call reaches the model as
-a system-reminder without blocking it.
-
-Re-proved on 2.1.325 from a fresh install under a Fable 5.2 lead: an unnamed
-`general-purpose` spawn came back as `claude-opus-5-5` with the notice
-attached, and a `fork` was refused with the guard's reason.
+Proved live: on 2.1.278, a hook's `updatedInput` really does change the model
+the subagent runs on, and `additionalContext` reaches the model without blocking
+the call; on 2.1.325 under a Fable 5.2 lead, an unnamed `general-purpose` spawn
+came back on Opus with the notice attached and a `fork` was refused; on 2.1.354,
+the hook's input named the calling model on a session's first call and the
+subagent's model on a nested one.
 
 ## Keeping the lead lean
 

@@ -22,10 +22,11 @@
 // override is ignored". Under a Fable parent a fork is therefore denied, with
 // or without a `model`; elsewhere it passes untouched.
 //
-// The decision reads the tool input, the agent files (user-level under the
+// The decision reads the hook's input, the agent files (user-level under the
 // config dir, then project-level under the session's cwd, which win by name,
 // then — in a /plugin install — the plugin's own, under their "<plugin>:"
-// names) and the session transcript. No model call, no network. An agent file
+// names) and, on a Claude Code too old to name the calling model in that
+// input, the session transcript. No model call, no network. An agent file
 // saying `model: inherit` pins nothing: Claude Code reads it as the parent's
 // model, which under a Fable parent is Fable.
 //
@@ -43,10 +44,10 @@ import { join } from "node:path";
  */
 export type Roster = Map<string, { model?: string; fableBench?: boolean }>;
 
-/** Whether the session doing the spawning is itself running on Fable. */
+/** Whether the conversation doing the spawning is itself running on Fable. */
 export type Parent = "fable" | "safe" | "unknown";
 
-export type HookInput = { tool_name?: string; tool_input?: unknown; transcript_path?: string; cwd?: string };
+export type HookInput = { tool_name?: string; tool_input?: unknown; transcript_path?: string; cwd?: string; model?: unknown };
 
 /**
  * `updatedInput` replaces the tool input; `notice` is advice the session reads
@@ -61,6 +62,13 @@ export const FALLBACK_MODEL = "opus";
 
 /** Name of the fable-bench roster manifest install.sh writes beside the agent files. */
 export const MANIFEST = "fable-bench-agents";
+
+/**
+ * Claude Code's own agents that run on a small model rather than the parent's
+ * (its sub-agents docs: Haiku, Haiku and Sonnet). They have no agent file to
+ * read a pin from, and the fallback would raise them to Opus.
+ */
+const SMALL_MODEL_BUILT_INS = new Set(["claude-code-guide", "web-fetch", "statusline-setup"]);
 
 /** How much of the transcript tail to read looking for the parent's model. */
 const TAIL_BYTES = 1 << 20;
@@ -115,15 +123,18 @@ export function decide(input: HookInput, roster: Roster, parent: Parent): Decisi
   if (entry?.model) {
     if (!isFableModel(entry.model)) return { allow: true };
     // fable-planner is pinned to Fable on purpose: it IS the /fable plan. A
-    // below-Fable driver may spawn it; a Fable lead is its own planner. The
-    // rewrite below cannot help here — a frontmatter pin beats the tool input's
-    // absence, and overriding it would silently turn the planner into a worker.
+    // below-Fable driver may spawn it; a Fable lead is its own planner. It is
+    // denied rather than rewritten: a `model` in the tool input does beat the
+    // frontmatter pin, but would silently turn the planner into a worker.
     if (entry.fableBench && parent !== "fable") return { allow: true };
     return {
       allow: false,
       reason: `fable-bench: \`${type}\` is pinned to "${entry.model}", which is Fable-tier, and this session is Fable-led — you are already the planner.${use}`,
     };
   }
+
+  // An agent file that takes a built-in's name is in the roster, and replaces it.
+  if (!entry && SMALL_MODEL_BUILT_INS.has(type)) return { allow: true };
 
   // Past here the call pins no model of its own and would inherit the parent's.
   // Under a parent that is provably not Fable that is exactly right, and the
@@ -134,7 +145,7 @@ export function decide(input: HookInput, roster: Roster, parent: Parent): Decisi
   const why =
     parent === "fable"
       ? "this session is Fable-led"
-      : "this session's model could not be read from its transcript, so the guard assumes Fable";
+      : "this session's model could not be read, so the guard assumes Fable";
   return {
     allow: true,
     updatedInput: { ...ti, model: FALLBACK_MODEL },
@@ -225,15 +236,22 @@ export function loadRoster(claudeDir: string, cwd?: string, pluginRoot?: string)
 }
 
 /**
- * The driving model of the session making the call. A PreToolUse hook is not
- * told it (measured 2026-09-20 against Claude Code 2.1.278: the hook input
- * carries session_id, transcript_path, cwd, prompt_id, permission_mode,
- * agent_id, agent_type, effort, tool_name, tool_input and tool_use_id but no
- * model, and the hook's environment exposes CLAUDE_EFFORT and no model
- * variable), so the transcript is the only evidence. Two measured limits:
- * the assistant message carrying THIS tool call has not been flushed yet, so
- * the reading is the previous turn's; and on a session's very first tool call
- * there is no assistant entry at all, which reads "unknown" and fails closed.
+ * The model of the conversation making the call. Claude Code 2.1.345 and later
+ * name it in the hook's input — a subagent's own model when a subagent is the
+ * one spawning — and that is what an unpinned spawn inherits. Older versions
+ * leave the field out, and the transcript is the only evidence.
+ */
+export function callerModel(input: HookInput): Parent {
+  if (typeof input.model === "string" && input.model) return isFableModel(input.model) ? "fable" : "safe";
+  return parentModel(input.transcript_path);
+}
+
+/**
+ * The driving model as the session transcript shows it. Three limits: the
+ * assistant message carrying THIS tool call has not been flushed yet, so the
+ * reading is the previous turn's; on a session's very first tool call there is
+ * no assistant entry at all, which reads "unknown" and fails closed; and a
+ * subagent's call is given the main session's transcript, not its own.
  */
 export function parentModel(transcriptPath?: string): Parent {
   if (!transcriptPath) return "unknown";
@@ -264,7 +282,8 @@ export function parentModel(transcriptPath?: string): Parent {
       continue;
     }
     const m = o?.type === "assistant" ? o?.message?.model : undefined;
-    if (typeof m === "string" && m) return isFableModel(m) ? "fable" : "safe";
+    // "<synthetic>" marks a notice Claude Code wrote itself, such as an API error: no model's turn.
+    if (typeof m === "string" && m && m !== "<synthetic>") return isFableModel(m) ? "fable" : "safe";
   }
   return "unknown";
 }
@@ -306,7 +325,7 @@ if (import.meta.main) {
   const claudeDir = process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME ?? "", ".claude");
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : undefined;
   const pluginRoot = process.env.CLAUDE_PLUGIN_ROOT || undefined;
-  const d = decide(input, loadRoster(claudeDir, cwd, pluginRoot), parentModel(input.transcript_path));
+  const d = decide(input, loadRoster(claudeDir, cwd, pluginRoot), callerModel(input));
   if (!d.allow) console.log(denyPayload(d.reason));
   else if (d.updatedInput || d.notice) console.log(allowPayload(d));
   process.exit(0);
