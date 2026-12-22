@@ -1,10 +1,3 @@
-// plugin-context.test.ts — the SessionStart hook a /plugin install runs, and
-// the manifests that make the repo a plugin at all.
-//
-// A plugin cannot ship a CLAUDE.md (measured 2026-11-15 on 2.1.325), so the
-// lead-mode block reaches the session as SessionStart `additionalContext`
-// instead, behind a paragraph telling the model that the kit's agents and
-// skills answer only to their "<prefix>:" names.
 import { test, expect } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -109,8 +102,6 @@ test("without CLAUDE_PLUGIN_ROOT the hook binary roots itself at its own parent 
   expect(r.status).toBe(0);
   expect(JSON.parse(r.stdout).hookSpecificOutput.additionalContext).toBe(pluginContext(import.meta.dir));
 });
-
-// ---- the real repo is a loadable plugin ---------------------------------------
 
 test("the repo is a plugin: hooks.json points at scripts that exist, and the manifests agree", () => {
   const read = (p: string) => JSON.parse(readFileSync(join(import.meta.dir, p), "utf8"));

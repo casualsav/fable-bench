@@ -11,7 +11,8 @@ header comment of each script says what it must keep true, and
   says why. The hooks exit 0 on their own failure on purpose, so a broken hook
   never blocks a session, and each says so.
 - A comment says why the code is the way it is. What changed, when and for whom
-  goes in the commit.
+  goes in the commit. `bun run lint` refuses one that tells history, repeats the
+  code or excuses a workaround; fix the cause, do not reword the excuse.
 - A test drives the behaviour through the public interface and fails on a
   broken version of it.
 - One concern per file. New code goes in the file of its concern, not the

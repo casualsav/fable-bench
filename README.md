@@ -305,6 +305,8 @@ thinking is spent once, not twice.)
 | `scripts/install-lib.sh` | What both installers must agree on: the agent list, which files are the kit's, and how its block leaves a `CLAUDE.md`. |
 | `scripts/settings-file.ts` | Reads and writes `settings.json` for the two scripts that change it, keeping a link a link and its permissions as they were. |
 | `install.test.ts` | `bun test` over both installers in a throwaway home: what was yours before is yours after. |
+| `scripts/lint-comments.ts` | Part of `bun run lint`: refuses a comment that tells history, excuses a workaround or repeats the code, and says what to do instead. |
+| `lint-comments.test.ts` | `bun test` over that check. |
 | `.claude-plugin/` + `hooks/hooks.json` | The plugin install: manifests, and the hooks that run the guard and the session-start context. |
 | `scripts/plugin-context.ts` | Session-start hook of the plugin install: tells the session the `fable-bench:` prefix and carries the lead-mode block. |
 

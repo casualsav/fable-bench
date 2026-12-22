@@ -1,13 +1,9 @@
 #!/usr/bin/env bun
-// Remove the Fable auto-compact window an earlier fable-bench install wrote to
-// settings.json (`modelSettings.fable.autoCompactWindow`), and its record file.
+// Takes back the Fable auto-compact window an earlier install.sh wrote to settings.json
+// (`modelSettings.fable.autoCompactWindow`), and the record file it kept beside it. The context
+// window belongs to the user's harness, not to this kit.
 //
-// Why it exists: one release of install.sh set that window for lead mode. The
-// context window and compaction belong to the user's harness, not to this kit,
-// so install.sh and uninstall.sh now take it back out. Only the value that
-// release wrote is removed: it kept that value in the record file, and a window
-// that differs from the record is the user's own and stays. Without a record
-// file there is nothing of ours to remove and the script does nothing.
+// Only the recorded value is removed: a window that differs from the record is the user's own.
 //
 // Usage: bun remove-compact-window.ts <settings.json> <record-file>
 import { readFileSync, existsSync, rmSync } from "node:fs";

@@ -1,12 +1,3 @@
-// subagent-guard.test.ts — the decision rule of the PreToolUse guard on the
-// Agent tool, plus the settings.json merge that installs it.
-//
-// The hazard the owner named (2026-09-20): an Agent call that pins no model
-// inherits the PARENT session's model, so a Fable-led session spawning
-// `general-purpose` ran the fan-out at Fable rates. The fix applies to
-// Fable-led sessions ONLY, so it lives in the hook rather than in a box-wide
-// setting: under a Fable parent the guard rewrites the call to `model: opus`;
-// a Sonnet- or Opus-led parent passes through untouched.
 import { test, expect } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -35,14 +26,11 @@ const ROSTER: Roster = new Map([
 ]);
 
 const PARENTS: Parent[] = ["fable", "safe", "unknown"];
-// `fork` is not here: it always runs on the session's own model, so it has
-// its own rule (see "the fork" below).
+// `fork` is not here: it always runs on the session's own model, so it has its own rule.
 const INHERITING = ["general-purpose", "Explore", "Plan", "claude", "unpinned"];
 
 const call = (tool_input: Record<string, unknown>, parent: Parent, tool_name = "Agent") =>
   decide({ tool_name, tool_input }, ROSTER, parent);
-
-// ---- under a Fable-led parent: rewritten, not blocked ------------------------
 
 test("a Fable parent's inheriting spawn is rewritten to the Opus fallback", () => {
   for (const t of INHERITING) {
@@ -76,8 +64,6 @@ test("a Fable parent's defined workers are passed through untouched", () => {
     expect(call({ subagent_type: t, prompt: "go" }, "fable")).toEqual({ allow: true });
 });
 
-// ---- under a below-Fable parent: nothing happens at all ----------------------
-
 test("a proven non-Fable parent is never rewritten and never nudged", () => {
   for (const t of [...INHERITING, "fork", "coder", "assistant", "fable-planner"])
     expect(call({ subagent_type: t, prompt: "go" }, "safe")).toEqual({ allow: true });
@@ -87,8 +73,6 @@ test("a proven non-Fable parent is never rewritten and never nudged", () => {
 test("the bridge's own `assistant` agent is never denied and never rewritten", () => {
   for (const parent of PARENTS) expect(call({ subagent_type: "assistant", prompt: "look" }, parent)).toEqual({ allow: true });
 });
-
-// ---- when the parent cannot be read ------------------------------------------
 
 test("an unreadable parent fails closed — rewritten, never left to inherit", () => {
   const d = call({ subagent_type: "general-purpose" }, "unknown");
@@ -100,8 +84,6 @@ test("an unreadable parent fails closed — rewritten, never left to inherit", (
 test("failing closed does not block fable-planner — only a proven Fable parent does", () => {
   expect(call({ subagent_type: "fable-planner" }, "unknown")).toEqual({ allow: true });
 });
-
-// ---- the model parameter ------------------------------------------------------
 
 test("a Fable model is denied under every parent, however it is spelled", () => {
   for (const model of ["fable", "claude-fable-5-1", "Mythos", "claude-fable-5"])
@@ -117,11 +99,6 @@ test("an explicit non-Fable model is always allowed untouched — it pins, so it
   expect(call({ subagent_type: "explorer", model: "opus" }, "fable")).toEqual({ allow: true });
   expect(call({ model: "sonnet", prompt: "go" }, "fable")).toEqual({ allow: true });
 });
-
-// ---- the fork -----------------------------------------------------------------
-// The Agent tool documents (2.1.325) that a fork always runs on the session's
-// own model and ignores a model override, so neither the rewrite nor an
-// explicit model can keep it off Fable.
 
 test("a Fable parent may not fork, whatever model the call carries", () => {
   for (const model of [undefined, "opus", "sonnet", "haiku"]) {
@@ -143,8 +120,6 @@ test("a fork under a below-Fable or unreadable parent is allowed untouched — i
     for (const model of [undefined, "opus"])
       expect(call({ subagent_type: "fork", prompt: "go", ...(model && { model }) }, parent)).toEqual({ allow: true });
 });
-
-// ---- plumbing -----------------------------------------------------------------
 
 test("the legacy `Task` tool name is guarded too, and other tools are not", () => {
   expect(call({ subagent_type: "general-purpose" }, "fable", "Task").allow).toBe(true);
@@ -169,16 +144,17 @@ test("frontmatterModel reads only a leading --- block", () => {
   expect(frontmatterModel('---\nmodel: "haiku"\n---\n')).toBe("haiku");
 });
 
+const writeAgent = (dir: string, n: string, model?: string) =>
+  writeFileSync(join(dir, "agents", `${n}.md`), `---\nname: ${n}\n${model ? `model: ${model}\n` : ""}---\nbody\n`);
+
 test("loadRoster reads every installed agent file and marks fable-bench's own", () => {
   const dir = mkdtempSync(join(tmpdir(), "subguard-roster-"));
   try {
     mkdirSync(join(dir, "agents"));
-    const write = (n: string, model?: string) =>
-      writeFileSync(join(dir, "agents", `${n}.md`), `---\nname: ${n}\n${model ? `model: ${model}\n` : ""}---\nbody\n`);
-    write("explorer", "claude-sonnet-5");
-    write("fable-planner", "claude-fable-5");
-    write("assistant", "claude-sonnet-5");
-    write("unpinned");
+    writeAgent(dir, "explorer", "claude-sonnet-5");
+    writeAgent(dir, "fable-planner", "claude-fable-5");
+    writeAgent(dir, "assistant", "claude-sonnet-5");
+    writeAgent(dir, "unpinned");
     writeFileSync(join(dir, MANIFEST), "explorer\nfable-planner\n\n# a comment\n");
     const roster = loadRoster(dir);
     expect([...roster.keys()].sort()).toEqual(["assistant", "explorer", "fable-planner", "unpinned"]);
@@ -216,17 +192,15 @@ test("loadRoster reads the project's agents, which replace user agents of the sa
   try {
     mkdirSync(join(claudeDir, "agents"), { recursive: true });
     mkdirSync(join(project, ".claude", "agents"), { recursive: true });
-    const write = (dir: string, n: string, model?: string) =>
-      writeFileSync(join(dir, "agents", `${n}.md`), `---\nname: ${n}\n${model ? `model: ${model}\n` : ""}---\nbody\n`);
     const projDir = join(project, ".claude");
-    write(claudeDir, "explorer", "sonnet");
-    write(claudeDir, "shadowed");
-    write(claudeDir, "unpinned-by-project", "sonnet");
-    write(claudeDir, "user-only", "opus");
-    write(projDir, "shadowed", "haiku");
-    write(projDir, "unpinned-by-project");
-    write(projDir, "project-only", "haiku");
-    write(projDir, "project-fable", "fable");
+    writeAgent(claudeDir, "explorer", "sonnet");
+    writeAgent(claudeDir, "shadowed");
+    writeAgent(claudeDir, "unpinned-by-project", "sonnet");
+    writeAgent(claudeDir, "user-only", "opus");
+    writeAgent(projDir, "shadowed", "haiku");
+    writeAgent(projDir, "unpinned-by-project");
+    writeAgent(projDir, "project-only", "haiku");
+    writeAgent(projDir, "project-fable", "fable");
     writeFileSync(join(claudeDir, MANIFEST), "explorer\nshadowed\n");
 
     const roster = loadRoster(claudeDir, project);
@@ -268,14 +242,6 @@ test("loadRoster with no agents dir is empty", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
-// ---- a /plugin install --------------------------------------------------------
-// A plugin's agents are spawnable only as "<plugin name>:<agent>" (measured
-// 2026-11-15 on 2.1.325), and a plugin-only install has neither user-level
-// agent copies nor the manifest, so the plugin dir itself is the evidence.
-
-const writeAgent = (dir: string, n: string, model?: string) =>
-  writeFileSync(join(dir, "agents", `${n}.md`), `---\nname: ${n}\n${model ? `model: ${model}\n` : ""}---\nbody\n`);
 
 /** A plugin root holding fable-bench's agents, as the repo ships them. */
 function pluginFixture(home: string, name: string | null = "fable-bench"): string {
@@ -354,10 +320,6 @@ test("both installs at once keep both names, each fable-bench's", () => {
   }
 });
 
-// ---- `model: inherit` -----------------------------------------------------------
-// Claude Code reads `model: inherit` as "the parent's model", which under a
-// Fable parent is Fable — it is the absence of a pin, not a pin.
-
 test("`model: inherit` is no pin, at user level or project level", () => {
   const home = mkdtempSync(join(tmpdir(), "subguard-inherit-"));
   const claudeDir = join(home, ".claude");
@@ -392,7 +354,7 @@ test("parentModel reads the driving model off the transcript tail", () => {
     const turn = (model: string) => ({ type: "assistant", message: { model, content: [] } });
     expect(parentModel(write("fable.jsonl", [{ type: "user" }, turn("claude-fable-5-1"), { type: "user" }]))).toBe("fable");
     expect(parentModel(write("sonnet.jsonl", [turn("claude-opus-5"), turn("claude-sonnet-5")]))).toBe("safe");
-    // The LAST assistant entry wins: a session switched onto Fable reads fable.
+    // A session switched onto Fable reads fable.
     expect(parentModel(write("switch.jsonl", [turn("claude-sonnet-5"), turn("claude-fable-5-1")]))).toBe("fable");
     expect(parentModel(write("none.jsonl", [{ type: "user" }, { type: "attachment" }]))).toBe("unknown");
     expect(parentModel(write("empty.jsonl", []))).toBe("unknown");
@@ -538,8 +500,6 @@ test("the hook binary reads the plugin's agents from CLAUDE_PLUGIN_ROOT", () => 
     rmSync(home, { recursive: true, force: true });
   }
 });
-
-// ---- the settings.json merge --------------------------------------------------
 
 test("mergeSettings adds the guard without disturbing other hooks, and is idempotent", () => {
   const other = { matcher: "Bash", hooks: [{ type: "command", command: "rtk hook claude" }] };

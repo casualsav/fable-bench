@@ -1,14 +1,3 @@
-// verify-against.test.ts — red-first tests for scripts/verify-against.ts.
-//
-// E2E half: a real throwaway git repo with a mini bun suite — one test red at the
-// ref AND now (PRE-EXISTING), one green at the ref and broken in the working tree
-// (NEW), one test file added after the ref (NEW, file absent at ref). The script
-// runs for real: real bun, real git worktree.
-//
-// Known-answer control (fleet doctrine): the classifier is fed a ref reading that
-// FAILED — it must come out UNCLASSIFIABLE, never NEW. A broken build that folded
-// instrument errors into NEW would pass the e2e on this fixture; this control is
-// what catches it.
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -35,7 +24,7 @@ beforeAll(() => {
     join(repo, "math.test.ts"),
     `import { test, expect } from "bun:test";
 test("stays red", () => { expect(1).toBe(2); });
-test("flips", () => { expect(2 + 2).toBe(${"4"}); });
+test("flips", () => { expect(2 + 2).toBe(4); });
 `,
   );
   sh(repo, "git", ["add", "math.test.ts"]);
@@ -188,7 +177,7 @@ test("e2e: run from a package inside the repo, files are compared with that pack
   });
 }, 60_000);
 
-// ---- known-answer controls on the classifier itself ----
+// Known answers: a build that folded instrument errors into NEW would still pass the e2e fixtures.
 
 const CUR_FAIL = { file: "a.test.ts", name: "t1", failed: true };
 

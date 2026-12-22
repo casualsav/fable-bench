@@ -1,6 +1,3 @@
-// install.test.ts — install.sh and uninstall.sh against a throwaway home: what
-// was there before the kit is still there while it is installed, and after it
-// is gone. Each test runs the real scripts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
