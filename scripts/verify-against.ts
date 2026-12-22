@@ -8,17 +8,14 @@
 // current failure as NEW / PRE-EXISTING / NEW-because-absent-at-ref, with a
 // provenance (MEASURED:) line per run and a per-failure rerun: invocation.
 //
-// Strictly descriptive: every verdict here is a diff of two measurements. An
-// instrument failure (worktree, install, unreadable junit, a red exit no failure
-// accounts for) is reported as an instrument failure and exits 2 — it is never
-// folded into a classification, and never read as green.
+// Every verdict is a diff of two measurements. An instrument failure (worktree, install, unreadable
+// junit, a red exit no failure accounts for) is reported as one and exits 2: it is never folded into
+// a classification, and never read as green.
 // Exit codes: 0 no new failures · 1 new failures · 2 instrument error.
 //
-// Suite command must be `bun test`-shaped (junit comes from bun's own reporter);
-// other runners are a later flag, not silently mis-driven.
+// The suite command must be `bun test`-shaped, as the junit comes from bun's own reporter.
 //
-// Canonical copy: fable-bench/scripts/verify-against.ts. Installed copy (the one
-// agents run): ~/.claude/scripts/verify-against.ts — keep byte-identical.
+// install.sh copies this file to ~/.claude/scripts/, so it may import nothing from the repo.
 
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
@@ -53,10 +50,7 @@ const unescapeXml = (s: string) =>
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
 
-export function caseKey(c: { file: string; name: string; classname?: string }): string {
-  const label = c.classname ? `${c.classname} > ${c.name}` : c.name;
-  return `${c.file} :: ${label}`;
-}
+const caseKey = (file: string, name: string) => `${file} :: ${name}`;
 
 // Bun's junit: nested <testsuite> per describe, <testcase> self-closing on pass,
 // wrapping a <failure>/<error> child on failure. Attributes carry name/classname/file.
@@ -73,19 +67,18 @@ export function parseJunit(xml: string): Map<string, CaseResult> {
       name: attrs.classname ? `${attrs.classname} > ${attrs.name}` : attrs.name,
       failed: /<(failure|error)\b/.test(body),
     };
-    cases.set(`${c.file} :: ${c.name}`, c);
+    cases.set(caseKey(c.file, c.name), c);
   }
   return cases;
 }
 
 export function classifyFailure(cur: CaseResult, ref: RefReading): Verdict {
   if (!ref.ok) return { kind: "unclassifiable" };
-  const key = `${cur.file} :: ${cur.name}`;
-  const at = ref.cases.get(key);
+  const at = ref.cases.get(caseKey(cur.file, cur.name));
   if (at) return at.failed ? { kind: "pre-existing" } : { kind: "new" };
   if (cur.name === OUTSIDE_TESTS) return { kind: "new" }; // the ref run was readable and had no such error
   // A file that broke outside its tests at the ref may never have reached this one.
-  if (ref.cases.has(`${cur.file} :: ${OUTSIDE_TESTS}`)) return { kind: "unclassifiable" };
+  if (ref.cases.has(caseKey(cur.file, OUTSIDE_TESTS))) return { kind: "unclassifiable" };
   return { kind: "new-test-absent" };
 }
 
@@ -105,8 +98,6 @@ export function filesBrokenOutsideTests(output: string): Set<string> {
   }
   return files;
 }
-
-// ---------------- CLI half ----------------
 
 interface Run {
   cmdShown: string;
@@ -151,7 +142,7 @@ function runJunit(cmd: string[], cwd: string, junitPath: string): Run {
   if (reported) run.cases = parseJunit(readFileSync(junitPath, "utf8"));
   for (const file of filesBrokenOutsideTests(output)) {
     if (!file) return { ...run, unreadable: `${ended}, an error outside any test in a file bun does not name` };
-    run.cases.set(`${file} :: ${OUTSIDE_TESTS}`, { file, name: OUTSIDE_TESTS, failed: true });
+    run.cases.set(caseKey(file, OUTSIDE_TESTS), { file, name: OUTSIDE_TESTS, failed: true });
   }
   const anyFailed = [...run.cases.values()].some((c) => c.failed);
   // bun writes no report when no file loaded: the broken files are then the whole reading.
@@ -170,7 +161,7 @@ function measuredLine(run: Run, treeLabel: string): string {
 function rerunLine(cmd: string[], file: string, name: string): string {
   if (cmd[0] === "bun" && cmd.includes("test")) {
     if (name === OUTSIDE_TESTS) return `rerun: bun test ${file}`;
-    // Rerun with the leaf test name — bun -t matches the test's own name.
+    // bun -t matches the test's own name, not the describe path in front of it.
     const leaf = name.includes(" > ") ? name.slice(name.lastIndexOf(" > ") + 3) : name;
     return `rerun: bun test ${file} -t "${leaf.replace(/"/g, '\\"')}"`;
   }
@@ -182,7 +173,6 @@ function fail2(msg: string): never {
   throw new Error(msg);
 }
 
-/** Runs the comparison and returns the exit code. */
 function main(): number {
   const argv = process.argv.slice(2);
   const sep = argv.indexOf("--");
@@ -205,7 +195,6 @@ function main(): number {
   const wtDir = join(scratch, "ref-tree");
   let wtAdded = false;
   try {
-    // 1. Current tree, whole suite.
     const cur = runJunit(cmd, cwd, join(scratch, "current.xml"));
     console.log(measuredLine(cur, treeStamp(cwd)));
     if (cur.unreadable)
@@ -217,7 +206,6 @@ function main(): number {
       return 0;
     }
 
-    // 2. Ref tree.
     const wt = git(cwd, ["worktree", "add", "--detach", wtDir, ref]);
     if (wt.status !== 0) fail2(`git worktree add failed: ${wt.stderr.trim()}`);
     wtAdded = true;
@@ -231,7 +219,6 @@ function main(): number {
     } else if (noInstall) installed = "skipped (--no-install)";
     console.log(`AGAINST ${ref} (${refSha}) · temporary worktree ${wtDir} · installed deps: ${installed}`);
 
-    // 3. Ref readings: whole suite once (--full), else per failing file.
     const refReadings = new Map<string, RefReading>(); // by current-tree file path
     const failingFiles = [...new Set(failures.map((f) => f.file))];
     const atRef = (f: string) => (isAbsolute(f) ? relative(cwd, f) : f);
@@ -240,8 +227,7 @@ function main(): number {
       const run = runJunit(cmd, refCwd, join(scratch, "ref-full.xml"));
       console.log(measuredLine(run, `worktree @ ${refSha} (clean)`));
       for (const f of failingFiles) refReadings.set(f, readingOf(run));
-      // --full extra: fixed-at-current.
-      const fixed = [...run.cases.values()].filter((c) => c.failed && cur.cases.get(`${c.file} :: ${c.name}`)?.failed === false);
+      const fixed = [...run.cases.values()].filter((c) => c.failed && cur.cases.get(caseKey(c.file, c.name))?.failed === false);
       for (const c of fixed) console.log(`FIXED        ${c.file} :: ${c.name} — at ${ref}(${refSha}): FAIL · here: PASS`);
     } else {
       for (const f of failingFiles) {
@@ -252,7 +238,6 @@ function main(): number {
       }
     }
 
-    // 4. Classify and report.
     let nNew = 0, nPre = 0, nUncl = 0;
     console.log("");
     for (const f of failures) {

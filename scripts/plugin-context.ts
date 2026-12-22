@@ -1,20 +1,16 @@
 #!/usr/bin/env bun
-// SessionStart hook of the /plugin install (hooks/hooks.json). A plugin cannot
-// ship a CLAUDE.md (measured 2026-11-15 on Claude Code 2.1.325), so the
-// lead-mode block install.sh splices into CLAUDE.md reaches a plugin session
-// as SessionStart `additionalContext` instead.
+// SessionStart hook of the /plugin install (hooks/hooks.json). A plugin cannot ship a CLAUDE.md, so
+// the lead-mode block install.sh splices into CLAUDE.md reaches a plugin session as
+// `additionalContext` instead.
 //
-// The hook's input carries no model (same measurement), so it cannot tell a
-// Fable-led session from any other: the block goes to every session, and its
-// own first sentence tells a below-Fable one to ignore it.
+// The hook's input does not say which model leads, so the block goes to every session, and its own
+// first sentence tells a below-Fable one to ignore it.
 //
-// In front of the block goes a paragraph on naming. A plugin's agents and
-// skills answer only to "<plugin name>:<name>" — a bare `coder` is "not
-// found" — and the kit's files are written for the install.sh layout under
-// ~/.claude/, so the session is told both translations once, here.
+// A plugin's agents and skills answer only to "<plugin name>:<name>", and the kit's files are
+// written for the install.sh layout under ~/.claude/, so a paragraph in front of the block gives the
+// session both translations.
 //
-// Plugin-only: install.sh does not copy this file. Never blocks a session:
-// any failure prints nothing and exits 0.
+// Never blocks a session: any failure prints nothing and exits 0.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -22,11 +18,7 @@ import { dirname, join } from "node:path";
 export const LEAD_FILE = "CLAUDE-fable-bench.md";
 const PLACEHOLDER = "@CONFIG_DIR@";
 
-/**
- * The SessionStart context for a plugin rooted at `root`: the naming notice,
- * a blank line, the lead block pointed at `root`. Throws when plugin.json or
- * the lead block cannot be read, or plugin.json carries no name.
- */
+/** Throws when plugin.json or the lead block cannot be read, or plugin.json carries no name. */
 export function pluginContext(root: string): string {
   const name = JSON.parse(readFileSync(join(root, ".claude-plugin", "plugin.json"), "utf8"))?.name;
   if (typeof name !== "string" || !name) throw new Error("plugin.json has no name");

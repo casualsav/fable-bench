@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Remove the user-level fable-bench-lite install (mirror of install.sh).
-# Strips only the sentinel blocks from CLAUDE.md; everything else untouched.
+# Takes out what install.sh put in the user's config dir, and nothing of the user's own.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,8 +16,8 @@ if command -v bun >/dev/null 2>&1; then
   if [ -f "$CLAUDE/scripts/subagent-guard.ts" ] || hooked; then
     bun "$SRC/scripts/install-subagent-guard.ts" "$CLAUDE/settings.json" --uninstall
   fi
-  # A Fable auto-compact window one earlier release wrote: removed only while it
-  # is still the value that release recorded.
+  # A Fable auto-compact window an earlier release wrote goes only while it is still the value
+  # that release recorded.
   bun "$SRC/scripts/remove-compact-window.ts" "$CLAUDE/settings.json" "$CLAUDE/fable-bench-compact" >/dev/null
 elif hooked; then
   echo "bun is missing, so the subagent guard's hook is still in $CLAUDE/settings.json:" >&2

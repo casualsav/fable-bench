@@ -12,10 +12,8 @@ import { readSettings, writeSettings } from "./settings-file.ts";
 export const MARKER = "fable-bench:subagent-guard";
 
 /**
- * A settings.json default for unnamed subagents, which an earlier fable-bench
- * install wrote here. It is box-wide, and the fallback was only ever meant for
- * Fable-led sessions (owner's ruling, 2026-09-20), so the hook now pins those
- * spawns itself and this key is removed wherever we put it.
+ * A default for unnamed subagents that an earlier fable-bench install wrote to settings.json. It is
+ * box-wide and the fallback is for Fable-led sessions only, so it is removed wherever we put it.
  */
 export const STALE_ENV_KEY = "CLAUDE_CODE_SUBAGENT_MODEL";
 export const STALE_ENV_VALUE = "opus";
@@ -33,7 +31,7 @@ export const guardEntry = (scriptPath: string): Entry => ({
 const isOurs = (e: Entry) =>
   Array.isArray(e?.hooks) && e.hooks.length > 0 && e.hooks.every((h) => h?.command?.includes(MARKER));
 
-/** Idempotent: strip our entries, then append one unless uninstalling. */
+/** Idempotent: a rerun replaces our entry and never adds a second. */
 export function mergeSettings(settings: Record<string, any>, scriptPath: string, uninstall = false) {
   const out = { ...settings };
 

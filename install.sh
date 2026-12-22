@@ -1,24 +1,13 @@
 #!/usr/bin/env bash
-# Install fable-bench-lite: the manual /fable skill (Fable plans, you execute)
-# and the worker agents. By default it writes NOTHING new into your CLAUDE.md
-# (stale fable-bench blocks from earlier installs are stripped). An agent file
-# of your own that shares a worker's name is set aside, for uninstall.sh to put
-# back.
+# Installs the /fable skill (Fable plans, you execute) and the worker agents into the user's
+# config dir. CLAUDE.md gains nothing unless lead mode is chosen. An agent file of your own that
+# shares a worker's name is set aside, for uninstall.sh to put back.
 #
-# Optional lead mode (for sessions where Fable itself is the driving model)
-# merges a ~6-line block into CLAUDE.md behind sentinels, pointing at the
-# installed skills/fable/LEAD.md by its full path. Below-Fable sessions
-# ignore it entirely.
+# Lead mode, for sessions Fable itself drives, puts a short block in CLAUDE.md that points at the
+# installed skills/fable/LEAD.md by its full path. A below-Fable session ignores it.
 #
-# Interactive install asks three questions:
-#   1. Fable PLAN effort?                      (recommended: high)
-#   2. Fable REVIEW / mid-consult effort?      (recommended: medium)
-#   3. Install lead mode (CLAUDE.md block)?    (default: no)
-# Non-interactive: FABLE_EFFORT=high FABLE_REVIEW_EFFORT=medium FABLE_LEAD=no ./install.sh
-#
-# Worker efforts are pinned in their frontmatter (speed/quality, no Fable
-# cost): verifier+explorer low · coder+smoke-tester medium · test-writer high ·
-# engineer+reviewer high. Edit the agent files to change.
+# On a terminal it asks for the three choices; to answer them up front:
+#   FABLE_EFFORT=high FABLE_REVIEW_EFFORT=medium FABLE_LEAD=no ./install.sh
 set -euo pipefail
 
 EFFORTS="low medium high xhigh max"
@@ -82,14 +71,9 @@ cp -a "$SRC/scripts/verify-against.ts" "$CLAUDE/scripts/verify-against.ts"
 # shellcheck disable=SC2016 # the variable's name is what is being replaced
 fill_in '${CLAUDE_PLUGIN_ROOT}' "$SRC/agents/verifier.md" > "$CLAUDE/agents/verifier.md"
 
-# The subagent guard: a PreToolUse hook on the Agent tool. An Agent call that
-# pins no model inherits the PARENT session's model, which is how an unnamed
-# subagent of a Fable-led session ran at Fable rates. Under a Fable-led parent
-# the hook rewrites such a call to run on Opus; below-Fable sessions are left
-# alone, which is why this is a hook and not a box-wide setting. The hook
-# leaves alone any agent file that pins a non-Fable model; the manifest below
-# marks which ones are ours, so the notice can name them and so fable-planner
-# keeps its /fable exemption.
+# The subagent guard keeps a Fable-led session's subagents off Fable. It is a hook and not a
+# box-wide setting because sessions led by any other model are to be left alone. The manifest tells
+# it which agents are the kit's, so its notice can name them and fable-planner keeps its exemption.
 cp -a "$SRC/scripts/subagent-guard.ts" "$CLAUDE/scripts/subagent-guard.ts"
 # Helpers earlier releases installed; they run from the checkout.
 rm -f "$CLAUDE/scripts/install-subagent-guard.ts" "$CLAUDE/scripts/install-compact-window.ts"
@@ -98,12 +82,12 @@ GUARD=skipped
 if command -v bun >/dev/null 2>&1; then
   bun "$SRC/scripts/install-subagent-guard.ts" "$CLAUDE/settings.json" "$CLAUDE/scripts/subagent-guard.ts"
   GUARD=installed
-  # One earlier release set a Fable auto-compact window in settings.json; the
-  # window belongs to the user's harness, so take back a value we wrote.
+  # An earlier release set a Fable auto-compact window there. The window belongs to the user's
+  # harness, so a value the kit wrote is taken back.
   bun "$SRC/scripts/remove-compact-window.ts" "$CLAUDE/settings.json" "$CLAUDE/fable-bench-compact" >/dev/null
 fi
 
-# Pin the two Fable efforts (BSD + GNU sed compatible).
+# `-i.bak` and not a bare `-i`: BSD sed takes the next argument for the suffix.
 sed -i.bak -E "s|^effort:.*|effort: ${PLAN_EFFORT}|" "$CLAUDE/agents/fable-planner.md"
 sed -i.bak -E "s|effort down to \`[a-z]+\`|effort down to \`${REVIEW_EFFORT}\`|g; s|the same \`[a-z]+\` override|the same \`${REVIEW_EFFORT}\` override|g; s|Effort override \`[a-z]+\`|Effort override \`${REVIEW_EFFORT}\`|g" "$CLAUDE/skills/fable/SKILL.md"
 rm -f "$CLAUDE/agents/fable-planner.md.bak" "$CLAUDE/skills/fable/SKILL.md.bak"
@@ -113,9 +97,8 @@ rm -f "$CLAUDE/agents/fable-planner.md.bak" "$CLAUDE/skills/fable/SKILL.md.bak"
 # choice this run must not undo.
 if [ -n "${FABLE_ID8_SYNC:-}" ]; then exit 0; fi
 
-# CLAUDE.md handling: strip the blocks earlier fable-bench or fable-auto
-# installs left; append the minimal lead-mode block only when lead mode was
-# requested. A file with neither is not touched, nor created.
+# A block an earlier fable-bench or fable-auto install left goes whether or not lead mode is
+# chosen. A CLAUDE.md with neither is not touched, nor created.
 CMD="$CLAUDE/CLAUDE.md"
 for block in fable-auto fable-bench; do
   # A block that cannot be taken out must not gain a second one below it.
@@ -129,7 +112,7 @@ if [ "$LEAD" = yes ]; then
     echo '<!-- fable-bench:end -->'; } >> "$CMD"
 fi
 
-# Lite variant has no auto layer: clear any stale marker so nothing implies it.
+# The marker of an auto mode an earlier release had.
 rm -f "$CLAUDE/fable-auto.on"
 
 # Beside ID8, register as its plug-in: at every boot ID8 runs it once per config

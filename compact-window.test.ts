@@ -1,6 +1,3 @@
-// compact-window.test.ts — install.sh and uninstall.sh take back the Fable
-// auto-compact window one earlier release wrote to settings.json, and leave a
-// window the user set themselves (or any other setting) alone.
 import { test, expect } from "bun:test";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
