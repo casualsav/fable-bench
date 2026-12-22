@@ -1,7 +1,8 @@
 {
   "private": true,
   "scripts": {
-    "lint": "biome lint . && scripts/lint-shell.sh"
+    "lint": "biome lint . && scripts/lint-shell.sh",
+    "test": "bun test --timeout 60000"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8"
