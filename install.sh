@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Install fable-bench-lite: the manual /fable skill (Fable plans, you execute)
 # and the worker agents. By default it writes NOTHING new into your CLAUDE.md
-# (stale fable-bench blocks from earlier installs are stripped).
+# (stale fable-bench blocks from earlier installs are stripped). An agent file
+# of your own that shares a worker's name is set aside, for uninstall.sh to put
+# back.
 #
 # Optional lead mode (for sessions where Fable itself is the driving model)
 # merges a ~6-line block into CLAUDE.md behind sentinels, pointing at the
@@ -43,14 +45,27 @@ case " $EFFORTS " in *" $PLAN_EFFORT "*) ;; *) echo "FABLE_EFFORT must be one of
 case " $EFFORTS " in *" $REVIEW_EFFORT "*) ;; *) echo "FABLE_REVIEW_EFFORT must be one of: $EFFORTS" >&2; exit 1 ;; esac
 case " yes no " in *" $LEAD "*) ;; *) echo "FABLE_LEAD must be yes or no" >&2; exit 1 ;; esac
 
+# shellcheck source=scripts/install-lib.sh
+. "$SRC/scripts/install-lib.sh"
+
 mkdir -p "$CLAUDE/skills" "$CLAUDE/agents" "$CLAUDE/scripts"
 
-rm -rf "$CLAUDE/skills/fable" "$CLAUDE/skills/oracle" "$CLAUDE/skills/fable-method"
+# An agent of the user's own under a worker's name is set aside, not overwritten. Before anything
+# else is written: is_ours reads what the last install left.
+SET_ASIDE=
+for a in $(agents); do
+  if [ -e "$CLAUDE/agents/$a.md" ] && ! is_ours "$a"; then
+    mkdir -p "$KEPT"
+    mv "$CLAUDE/agents/$a.md" "$KEPT/$a.md"
+    SET_ASIDE="$SET_ASIDE $a.md"
+  fi
+done
+
+rm -rf "$CLAUDE/skills/fable" "$CLAUDE/skills/fable-method"
+remove_old_oracle
 cp -a "$SRC/skills/fable" "$CLAUDE/skills/fable"
 cp -a "$SRC/skills/fable-method" "$CLAUDE/skills/fable-method"
-
-AGENTS="explorer researcher fable-planner verifier coder engineer test-writer reviewer smoke-tester"
-for a in $AGENTS; do
+for a in $(agents); do
   cp -a "$SRC/agents/$a.md" "$CLAUDE/agents/$a.md"
 done
 
@@ -66,12 +81,12 @@ cp -a "$SRC/scripts/verify-against.ts" "$CLAUDE/scripts/verify-against.ts"
 # marks which ones are ours, so the notice can name them and so fable-planner
 # keeps its /fable exemption.
 cp -a "$SRC/scripts/subagent-guard.ts" "$CLAUDE/scripts/subagent-guard.ts"
-cp -a "$SRC/scripts/install-subagent-guard.ts" "$CLAUDE/scripts/install-subagent-guard.ts"
-rm -f "$CLAUDE/scripts/install-compact-window.ts" # the earlier release's window installer
-printf '%s\n' $AGENTS > "$CLAUDE/fable-bench-agents"
+# Helpers earlier releases installed; they run from the checkout.
+rm -f "$CLAUDE/scripts/install-subagent-guard.ts" "$CLAUDE/scripts/install-compact-window.ts"
+agents > "$MANIFEST"
 GUARD=skipped
 if command -v bun >/dev/null 2>&1; then
-  bun "$CLAUDE/scripts/install-subagent-guard.ts" "$CLAUDE/settings.json" "$CLAUDE/scripts/subagent-guard.ts"
+  bun "$SRC/scripts/install-subagent-guard.ts" "$CLAUDE/settings.json" "$CLAUDE/scripts/subagent-guard.ts"
   GUARD=installed
   # One earlier release set a Fable auto-compact window in settings.json; the
   # window belongs to the user's harness, so take back a value we wrote.
@@ -88,20 +103,21 @@ rm -f "$CLAUDE/agents/fable-planner.md.bak" "$CLAUDE/skills/fable/SKILL.md.bak"
 # choice this run must not undo.
 if [ -n "${FABLE_ID8_SYNC:-}" ]; then exit 0; fi
 
-# CLAUDE.md handling: always strip stale sentinel blocks (from earlier
-# fable-bench or legacy fable-auto installs); append the minimal lead-mode
-# block only when lead mode was requested.
-BEGIN_S='<!-- fable-bench:begin -->'
-END_S='<!-- fable-bench:end -->'
+# CLAUDE.md handling: strip the blocks earlier fable-bench or fable-auto
+# installs left; append the minimal lead-mode block only when lead mode was
+# requested. A file with neither is not touched, nor created.
 CMD="$CLAUDE/CLAUDE.md"
-touch "$CMD"
-awk '$0=="<!-- fable-auto:begin -->"{skip=1} !skip{print} $0=="<!-- fable-auto:end -->"{skip=0}' "$CMD" > "$CMD.tmp" && mv "$CMD.tmp" "$CMD"
-awk -v b="$BEGIN_S" -v e="$END_S" '$0==b{skip=1} !skip{print} $0==e{skip=0}' "$CMD" > "$CMD.tmp" && mv "$CMD.tmp" "$CMD"
+for block in fable-auto fable-bench; do
+  # A block that cannot be taken out must not gain a second one below it.
+  strip_block "$CMD" "$block" || [ "$LEAD" = no ] || exit 1
+done
 if [ "$LEAD" = yes ]; then
+  # The begin marker must stand on a line of its own to be found again.
+  if [ -s "$CMD" ] && [ -n "$(tail -c1 "$CMD")" ]; then echo >> "$CMD"; fi
   # awk, not sed: the config dir is inserted as a literal, whatever characters it holds.
-  { printf '%s\n' "$BEGIN_S"
+  { echo '<!-- fable-bench:begin -->'
     DIR="$CLAUDE" awk '{ while ((i = index($0, "@CONFIG_DIR@"))) $0 = substr($0, 1, i - 1) ENVIRON["DIR"] substr($0, i + 12); print }' "$SRC/CLAUDE-fable-bench.md"
-    printf '%s\n' "$END_S"; } >> "$CMD"
+    echo '<!-- fable-bench:end -->'; } >> "$CMD"
 fi
 
 # Lite variant has no auto layer: clear any stale marker so nothing implies it.
@@ -130,6 +146,10 @@ fi
 echo "  /fable       : Fable plans, you execute (on demand)"
 echo "  agents       : fable-planner + explorer, researcher, verifier, coder,"
 echo "                 engineer, test-writer, reviewer, smoke-tester"
+if [ -n "$SET_ASIDE" ]; then
+  echo "  set aside    : your own$SET_ASIDE, now in $KEPT;"
+  echo "                 uninstall.sh puts them back"
+fi
 if [ "$GUARD" = installed ]; then
   echo "  subagent guard: PreToolUse hook on Agent in settings.json — in a"
   echo "                 Fable-led session a subagent naming no model is pinned"
